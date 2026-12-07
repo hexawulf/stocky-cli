@@ -146,14 +146,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
-            Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser
-          }
+          Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.23.0 -Force -Scope CurrentUser
+          Import-Module PSScriptAnalyzer -RequiredVersion 1.23.0
           Invoke-ScriptAnalyzer -Path install.ps1 -Severity Error,Warning -EnableExit
-          if (-not (Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version -ge [version]'5.0.0' })) {
-            Install-Module -Name Pester -MinimumVersion 5.0.0 -Force -Scope CurrentUser -SkipPublisherCheck
-          }
-          Import-Module Pester -MinimumVersion 5.0.0
+          Install-Module -Name Pester -RequiredVersion 5.7.1 -Force -Scope CurrentUser -SkipPublisherCheck
+          Import-Module Pester -RequiredVersion 5.7.1
           Invoke-Pester -Path install_ps1_test.ps1 -CI
           ./install.ps1 -DryRun -Dir "$env:RUNNER_TEMP\stocky-bin"
       - name: Upload runner card and snapshot

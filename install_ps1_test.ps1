@@ -36,7 +36,14 @@ BeforeAll {
             "$('1' * 64)  stocky-$Version-other.zip"
         ) -join "`n"
         Set-Content -LiteralPath (Join-Path $verDir 'SHA256SUMS') -Value $sums -Encoding Ascii
-        return ([System.Uri]$Root).AbsoluteUri
+        # UriKind.Absolute gives file:///C:/... on Windows and file:///tmp/... on
+        # Linux/macOS pwsh. An empty URL would make install.ps1 fall back to the
+        # live GitHub release, so fail loudly instead.
+        $uri = [System.Uri]::new([System.IO.Path]::GetFullPath($Root), [System.UriKind]::Absolute).AbsoluteUri
+        if ($uri -notlike 'file:///*') {
+            throw "fake release mirror is not a file:// URL: '$uri'"
+        }
+        return $uri
     }
 }
 
