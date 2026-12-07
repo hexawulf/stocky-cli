@@ -110,7 +110,7 @@ var cardPageTmpl = template.Must(template.New("card").Parse(`<!DOCTYPE html>
         <a href="https://github.com/hexawulf/stocky-cli">GitHub</a>
         <a href="/status/">Server status</a>
       </nav>
-      <p class="footer-trademarks">Operating system logos are trademarks of their owners and are shown only to identify the system. Details: <a href="https://github.com/hexawulf/stocky-cli/blob/main/docs/LOGOS.md">docs/LOGOS.md</a>.</p>
+      <p class="footer-trademarks">Operating system logos are trademarks of their owners, shown only to identify the system; stocky-cli and linux-machine.com are not affiliated with or endorsed by them. Details: <a href="https://github.com/hexawulf/stocky-cli/blob/main/docs/LOGOS.md">docs/LOGOS.md</a>.</p>
     </div>
   </footer>
 

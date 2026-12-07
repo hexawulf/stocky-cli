@@ -33,6 +33,9 @@ func TestSharePageCreditsBuiltInLogoOwner(t *testing.T) {
 			t.Fatalf("%s: RenderPage: %v", c.os.ID, err)
 		}
 		html := string(raw)
+		if !strings.Contains(html, `are not affiliated with or endorsed by them.`) {
+			t.Errorf("%s: footer lacks the no-affiliation disclaimer", c.os.ID)
+		}
 		if c.want == nil && strings.Contains(html, "logo shown only to identify") {
 			t.Errorf("%s: page credits a logo the card does not show", c.os.ID)
 		}
