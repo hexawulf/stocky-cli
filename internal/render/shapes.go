@@ -7,16 +7,18 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"runtime"
+	"sync"
 
 	"golang.org/x/image/vector"
 )
 
 // fillBackground paints the theme base background with a subtle accent wash
 // and a deterministic generative contour pattern seeded from non-private fields.
+// Uses precomputed 1D trig tables and deterministic parallel row strips for speed.
 func fillBackground(dst *image.RGBA, th Theme, accent color.RGBA, seedStr string) {
 	b := dst.Bounds()
 	w, h := b.Dx(), b.Dy()
-	// Subtle background tint toward the accent (3% dark, 2% light).
 	tintAmt := 0.035
 	if !th.Dark {
 		tintAmt = 0.025
@@ -29,13 +31,12 @@ func fillBackground(dst *image.RGBA, th Theme, accent color.RGBA, seedStr string
 	p2 := float64(binary.BigEndian.Uint32(sum[4:8])) / float64(math.MaxUint32)
 	p3 := float64(binary.BigEndian.Uint32(sum[8:12])) / float64(math.MaxUint32)
 
-	freqX := 2.4 + p1*1.8
-	freqY := 2.1 + p2*1.6
+	freqX := (2.4 + p1*1.8) * math.Pi
+	freqY := (2.1 + p2*1.6) * math.Pi
 	phase := p3 * math.Pi * 2
 	invW := 1.0 / float64(w)
 	invH := 1.0 / float64(h)
 
-	// Precompute contour highlight colour within strict contrast budget.
 	cCol := base
 	d := th.ContourDelta
 	if th.Dark {
@@ -54,35 +55,81 @@ func fillBackground(dst *image.RGBA, th Theme, accent color.RGBA, seedStr string
 		}
 	}
 
+	// Precompute 1D trig tables: O(W+H) trig calls instead of O(W*H).
+	sinX := make([]float64, w)
+	sinDX := make([]float64, w)
+	cosDX := make([]float64, w)
+	for x := 0; x < w; x++ {
+		nx := float64(x) * invW
+		sinX[x] = math.Sin(nx*freqX + phase)
+		ax := nx*3.2*math.Pi + phase*0.7
+		sinDX[x], cosDX[x] = math.Sincos(ax)
+	}
+	cosY := make([]float64, h)
+	sinDY := make([]float64, h)
+	cosDY := make([]float64, h)
 	for y := 0; y < h; y++ {
 		ny := float64(y) * invH
-		rowOff := y * dst.Stride
-		for x := 0; x < w; x++ {
-			nx := float64(x) * invW
-			// Soft diagonal gradient across the canvas.
-			g := 0.5 * (nx + ny)
-			r := uint8(float64(base.R)*(1-g) + float64(alt.R)*g)
-			gr := uint8(float64(base.G)*(1-g) + float64(alt.G)*g)
-			bl := uint8(float64(base.B)*(1-g) + float64(alt.B)*g)
-
-			// Generative smooth topographic contour rings.
-			v := math.Sin(nx*freqX*math.Pi+phase)*math.Cos(ny*freqY*math.Pi) +
-				0.45*math.Sin((nx+ny)*3.2*math.Pi+phase*0.7)
-			bands := math.Abs(math.Mod(v*4.0+8.0, 1.0) - 0.5)
-			if bands < 0.032 {
-				blend := 1.0 - bands/0.032
-				r = uint8(float64(r)*(1-blend) + float64(cCol.R)*blend)
-				gr = uint8(float64(gr)*(1-blend) + float64(cCol.G)*blend)
-				bl = uint8(float64(bl)*(1-blend) + float64(cCol.B)*blend)
-			}
-
-			i := rowOff + x*4
-			dst.Pix[i] = r
-			dst.Pix[i+1] = gr
-			dst.Pix[i+2] = bl
-			dst.Pix[i+3] = 0xff
-		}
+		cosY[y] = math.Cos(ny * freqY)
+		ay := ny * 3.2 * math.Pi
+		sinDY[y], cosDY[y] = math.Sincos(ay)
 	}
+
+	bR, bG, bB := float64(base.R), float64(base.G), float64(base.B)
+	dR, dG, dB := float64(alt.R)-bR, float64(alt.G)-bG, float64(alt.B)-bB
+	cR, cG, cB := float64(cCol.R), float64(cCol.G), float64(cCol.B)
+
+	workers := runtime.GOMAXPROCS(0)
+	if workers > 8 {
+		workers = 8
+	}
+	if workers < 1 || h < 64 {
+		workers = 1
+	}
+	var wg sync.WaitGroup
+	rowsPer := (h + workers - 1) / workers
+	for wi := 0; wi < workers; wi++ {
+		y0 := wi * rowsPer
+		y1 := min(h, y0+rowsPer)
+		if y0 >= y1 {
+			continue
+		}
+		wg.Add(1)
+		go func(startY, endY int) {
+			defer wg.Done()
+			for y := startY; y < endY; y++ {
+				ny := float64(y) * invH
+				cy := cosY[y]
+				sdy, cdy := sinDY[y], cosDY[y]
+				rowOff := y * dst.Stride
+				pix := dst.Pix
+				for x := 0; x < w; x++ {
+					g := 0.5 * (float64(x)*invW + ny)
+					r := bR + dR*g
+					gr := bG + dG*g
+					bl := bB + dB*g
+
+					v := sinX[x]*cy + 0.45*(sinDX[x]*cdy+cosDX[x]*sdy)
+					fv := v*4.0 + 8.0
+					frac := fv - float64(int(fv))
+					bands := math.Abs(frac - 0.5)
+					if bands < 0.032 {
+						blend := 1.0 - bands*(1.0/0.032)
+						r += (cR - r) * blend
+						gr += (cG - gr) * blend
+						bl += (cB - bl) * blend
+					}
+
+					i := rowOff + x*4
+					pix[i] = uint8(r)
+					pix[i+1] = uint8(gr)
+					pix[i+2] = uint8(bl)
+					pix[i+3] = 0xff
+				}
+			}
+		}(y0, y1)
+	}
+	wg.Wait()
 }
 
 func fillRoundedRect(dst *image.RGBA, x, y, w, h, r float64, col color.RGBA) {
@@ -114,19 +161,21 @@ func fillGradientRoundedRect(dst *image.RGBA, x, y, w, h, r float64, c0, c1 colo
 		return
 	}
 	grad := image.NewRGBA(image.Rect(0, 0, bw, bh))
-	invW := 1.0 / float64(max(bw, 1))
-	invH := 1.0 / float64(max(bh, 1))
+	invW := 0.55 / float64(max(bw, 1))
+	invH := 0.45 / float64(max(bh, 1))
+	r0, g0, b0 := float64(c0.R), float64(c0.G), float64(c0.B)
+	dr, dg, db := float64(c1.R)-r0, float64(c1.G)-g0, float64(c1.B)-b0
 	for py := 0; py < bh; py++ {
-		ny := float64(py) * invH
+		ty := float64(py) * invH
 		off := py * grad.Stride
+		pix := grad.Pix
 		for px := 0; px < bw; px++ {
-			t := 0.55*(float64(px)*invW) + 0.45*ny
-			c := mixColor(c0, c1, t)
+			t := float64(px)*invW + ty
 			i := off + px*4
-			grad.Pix[i] = c.R
-			grad.Pix[i+1] = c.G
-			grad.Pix[i+2] = c.B
-			grad.Pix[i+3] = 0xff
+			pix[i] = uint8(r0 + dr*t)
+			pix[i+1] = uint8(g0 + dg*t)
+			pix[i+2] = uint8(b0 + db*t)
+			pix[i+3] = 0xff
 		}
 	}
 	ras := vector.NewRasterizer(bw, bh)

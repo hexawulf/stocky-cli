@@ -1,0 +1,10 @@
+{
+  "schema": "stocky.perf-budget/1",
+  "referencePlatform": "linux/arm64 (Raspberry Pi 5 class)",
+  "budgets": {
+    "collectMedianMs": 150,
+    "og2xTotalWallMedianMs": 400,
+    "binaryBytesMax": 15728640,
+    "peakRssOg2xMB": 96
+  }
+}
