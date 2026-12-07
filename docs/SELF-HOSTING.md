@@ -150,7 +150,7 @@ location ^~ /c/ {
     add_header Cache-Control "public, max-age=300" always;
     add_header Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
 
-    location ~ ^/c/[1-9A-HJ-NP-Za-km-z]{12}\.png$ {
+    location ~ "^/c/[1-9A-HJ-NP-Za-km-z]{12}\.png$" {
         root /var/lib/stocky-share;
         try_files $uri =404;
         add_header X-Robots-Tag "noindex" always;
