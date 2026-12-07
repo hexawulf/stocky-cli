@@ -440,3 +440,96 @@ func TestGoldenCloseRejectsVisibleChange(t *testing.T) {
 		t.Error("size change accepted")
 	}
 }
+
+func TestAllOSIDsUseTextTileEmblem(t *testing.T) {
+	cases := make([]struct {
+		name   string
+		osInfo *snapshot.OSInfo
+	}, 0, len(distroAccents)+2)
+	for id := range distroAccents {
+		cases = append(cases, struct {
+			name   string
+			osInfo *snapshot.OSInfo
+		}{
+			name:   id,
+			osInfo: &snapshot.OSInfo{ID: id, Name: id, Pretty: id + " 1.0", Version: "1.0"},
+		})
+	}
+	cases = append(cases,
+		struct {
+			name   string
+			osInfo *snapshot.OSInfo
+		}{
+			name:   "unknown-linux",
+			osInfo: &snapshot.OSInfo{ID: "zzz-linux", IDLike: "debian", Name: "Zzz Linux", Pretty: "Zzz Linux 2026", Kernel: "6.12.0-linux"},
+		},
+		struct {
+			name   string
+			osInfo *snapshot.OSInfo
+		}{
+			name:   "zzz",
+			osInfo: &snapshot.OSInfo{ID: "zzz", Name: "ZzzOS", Pretty: "ZzzOS"},
+		},
+	)
+	for _, tc := range cases {
+		snap := &snapshot.Snapshot{
+			Schema:   snapshot.SchemaV1,
+			Platform: "x86_64",
+			Model:    "Test Box",
+			OS:       tc.osInfo,
+		}
+		lay, err := ComputeLayout(snap, Options{Width: 1200, Height: 630, Scale: 1, Theme: "midnight", Accent: "auto", Version: "1.2.0"})
+		if err != nil {
+			t.Fatalf("%s: ComputeLayout: %v", tc.name, err)
+		}
+		if strings.TrimSpace(lay.EmblemWord) == "" {
+			t.Errorf("%s: expected non-empty EmblemWord for text tile", tc.name)
+		}
+		if lay.Logo != nil {
+			t.Errorf("%s: expected nil Logo when no user --logo is passed", tc.name)
+		}
+	}
+}
+
+func TestUserLogoRendersInEmblem(t *testing.T) {
+	dir := t.TempDir()
+	logoImg := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for i := 0; i < len(logoImg.Pix); i += 4 {
+		logoImg.Pix[i] = 240
+		logoImg.Pix[i+1] = 200
+		logoImg.Pix[i+2] = 40
+		logoImg.Pix[i+3] = 255
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, logoImg); err != nil {
+		t.Fatal(err)
+	}
+	logoPath := filepath.Join(dir, "user-logo.png")
+	if err := os.WriteFile(logoPath, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadLogo(logoPath)
+	if err != nil {
+		t.Fatalf("LoadLogo: %v", err)
+	}
+	snap := &snapshot.Snapshot{
+		Schema:   snapshot.SchemaV1,
+		Platform: "x86_64",
+		Model:    "Debian Box",
+		OS:       &snapshot.OSInfo{ID: "debian", Name: "Debian", Pretty: "Debian GNU/Linux 13", Version: "13"},
+	}
+	textImg, _, err := Card(snap, Options{Width: 1200, Height: 630, Scale: 1, Theme: "midnight", Accent: "auto", Version: "1.2.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	userImg, userLay, err := Card(snap, Options{Width: 1200, Height: 630, Scale: 1, Theme: "midnight", Accent: "auto", Version: "1.2.0", Logo: loaded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if userLay.Logo == nil {
+		t.Fatal("expected user Logo to be preserved on Layout")
+	}
+	if bytes.Equal(textImg.Pix, userImg.Pix) {
+		t.Fatal("--logo card pixels identical to text-tile card")
+	}
+}
