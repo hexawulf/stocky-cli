@@ -1,0 +1,71 @@
+{
+  "schema": "stocky.card/1",
+  "collector": "stocky-cli 0.1.0",
+  "collectedAt": "2026-12-07",
+  "model": "MacBook Pro (M4 Pro)",
+  "vendor": "Apple",
+  "os": {
+    "name": "macOS",
+    "version": "26.1",
+    "id": "macos",
+    "pretty": "macOS 26.1",
+    "kernel": "25.1.0"
+  },
+  "platform": "aarch64",
+  "uptimeSeconds": 259200,
+  "cpuSummary": {
+    "model": "Apple M4 Pro",
+    "physicalCores": 14,
+    "logicalCores": 14,
+    "maxMhz": 4510
+  },
+  "gpus": [
+    {
+      "name": "Apple M4 Pro 20-Core GPU",
+      "vendor": "Apple"
+    }
+  ],
+  "memorySummary": {
+    "totalBytes": 25769803776,
+    "usedBytes": 14495514624,
+    "swapTotalBytes": 2147483648,
+    "swapUsedBytes": 268435456
+  },
+  "disk": {
+    "mount": "/",
+    "totalBytes": 1000204886016,
+    "usedBytes": 412316860416,
+    "fsType": "apfs"
+  },
+  "displays": [
+    {
+      "resolution": "3024x1964",
+      "refreshHz": 120
+    }
+  ],
+  "desktop": {
+    "name": "Aqua"
+  },
+  "terminal": "Ghostty",
+  "shell": "zsh",
+  "init": "launchd",
+  "packages": [
+    {
+      "manager": "brew",
+      "count": 142
+    },
+    {
+      "manager": "brew-cask",
+      "count": 28
+    }
+  ],
+  "battery": {
+    "percent": 89,
+    "status": "Charging"
+  },
+  "load": [
+    1.85,
+    1.62,
+    1.44
+  ]
+}

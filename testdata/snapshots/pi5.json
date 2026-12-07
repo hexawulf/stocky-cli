@@ -1,0 +1,58 @@
+{
+  "schema": "stocky.card/1",
+  "collector": "stocky-cli 0.1.0",
+  "collectedAt": "2026-12-07",
+  "model": "Raspberry Pi 5 Model B Rev 1.0",
+  "vendor": "Raspberry Pi Ltd",
+  "board": "BCM2712",
+  "os": {
+    "name": "Ubuntu",
+    "version": "26.04",
+    "codename": "resolute",
+    "id": "ubuntu",
+    "idLike": "debian",
+    "pretty": "Ubuntu 26.04 LTS",
+    "kernel": "6.12.20-raspi"
+  },
+  "platform": "aarch64",
+  "uptimeSeconds": 182400,
+  "cpuSummary": {
+    "model": "ARM Cortex-A76 (BCM2712)",
+    "physicalCores": 4,
+    "logicalCores": 4,
+    "maxMhz": 2400
+  },
+  "gpus": [
+    {
+      "name": "Broadcom VideoCore VII",
+      "vendor": "Broadcom"
+    }
+  ],
+  "memorySummary": {
+    "totalBytes": 8317206528,
+    "usedBytes": 2748678144,
+    "swapTotalBytes": 2147483648,
+    "swapUsedBytes": 134217728
+  },
+  "disk": {
+    "mount": "/",
+    "totalBytes": 500107862016,
+    "usedBytes": 141733920768,
+    "fsType": "ext4"
+  },
+  "shell": "zsh",
+  "terminal": "tmux",
+  "init": "systemd",
+  "packages": [
+    {
+      "manager": "dpkg",
+      "count": 1142
+    }
+  ],
+  "temperatureC": 62.0,
+  "load": [
+    0.38,
+    0.44,
+    0.51
+  ]
+}

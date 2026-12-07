@@ -1,0 +1,1 @@
+/dev/nvme0n1p2 / btrfs rw,compress=zstd 0 0

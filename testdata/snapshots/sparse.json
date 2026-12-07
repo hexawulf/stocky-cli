@@ -1,0 +1,13 @@
+{
+  "schema": "stocky.card/1",
+  "collector": "stocky-cli 0.1.0",
+  "collectedAt": "2026-12-07",
+  "os": {
+    "name": "Alpine Linux",
+    "version": "3.21",
+    "id": "alpine",
+    "pretty": "Alpine Linux 3.21",
+    "kernel": "6.12.10-lts"
+  },
+  "platform": "x86_64"
+}
