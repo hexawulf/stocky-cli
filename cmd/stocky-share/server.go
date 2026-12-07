@@ -55,7 +55,7 @@ func NewServer(cfg ServerConfig) *Server {
 	}
 	conc := max(1, cfg.Concurrency)
 	if cfg.Concurrency <= 0 {
-		conc = max(1, runtime.NumCPU())
+		conc = min(max(1, runtime.NumCPU()), 2)
 	}
 	logW := cfg.LogWriter
 	if logW == nil {
