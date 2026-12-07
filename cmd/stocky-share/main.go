@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -88,6 +89,9 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(96 << 20)
+	}
 	st, err := share.OpenStore(share.StoreConfig{
 		DataDir:  dataDir,
 		MinFree:  minFree,
@@ -183,6 +187,9 @@ func runAdmin(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(96 << 20)
+	}
 	st, err := share.OpenStore(share.StoreConfig{DataDir: dataDir})
 	if err != nil {
 		fmt.Fprintf(stderr, "open store: %v\n", err)
