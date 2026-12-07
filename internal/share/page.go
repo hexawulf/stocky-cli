@@ -47,12 +47,13 @@ var cardPageTmpl = template.Must(template.New("card").Parse(`<!DOCTYPE html>
   <meta name="twitter:description" content="{{.Description}}">
   <meta name="twitter:image" content="{{.ImageURL}}">
   <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
   <link rel="stylesheet" href="/assets/site.css">
 </head>
 <body>
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="/">stocky-cli</a>
+      <a class="brand" href="/"><span class="brand-dot" aria-hidden="true"></span>stocky-cli</a>
       <nav aria-label="Primary">
         <a href="/">Home</a>
         <a href="/privacy/">Privacy</a>
