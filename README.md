@@ -19,8 +19,10 @@ Stocky tracks your fleet; `stocky-cli` turns one machine into a shareable spec c
 Linux and macOS, one line:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hexawulf/stocky-cli/main/install.sh | sh
+curl -fsSL https://linux-machine.com/install.sh | sh
 ```
+
+(Redirects to `https://raw.githubusercontent.com/hexawulf/stocky-cli/main/install.sh`.)
 
 The [installer](install.sh) picks the build for your OS and CPU (x86_64, arm64, armv7, armv6, 386; Apple
 silicon and Intel Macs), verifies it against the release's `SHA256SUMS`, and installs `stocky` to
@@ -29,11 +31,11 @@ and Synology DSM) with `curl` or `wget`. Options go after `sh -s --`:
 
 ```bash
 # See what it would do first, or read it: https://github.com/hexawulf/stocky-cli/blob/main/install.sh
-curl -fsSL https://raw.githubusercontent.com/hexawulf/stocky-cli/main/install.sh | sh -s -- --dry-run
+curl -fsSL https://linux-machine.com/install.sh | sh -s -- --dry-run
 
 # Pin a version, choose the directory, and also require the GitHub build attestation (needs gh)
-curl -fsSL https://raw.githubusercontent.com/hexawulf/stocky-cli/main/install.sh \
-  | STOCKY_VERIFY_ATTESTATION=1 sh -s -- --version 0.1.0 --dir ~/bin
+curl -fsSL https://linux-machine.com/install.sh \
+  | STOCKY_VERIFY_ATTESTATION=1 sh -s -- --version 1.0.0 --dir ~/bin
 ```
 
 Run the same line again to upgrade. Uninstall with `rm ~/.local/bin/stocky`. On Windows, download the
@@ -42,11 +44,11 @@ Run the same line again to upgrade. Uninstall with `rm ~/.local/bin/stocky`. On 
 Or do it by hand: download a release archive, verify its checksum and GitHub build attestation:
 
 ```bash
-curl -LO https://github.com/hexawulf/stocky-cli/releases/latest/download/stocky-0.1.0-linux-amd64.tar.gz
+curl -LO https://github.com/hexawulf/stocky-cli/releases/latest/download/stocky-1.0.0-linux-amd64.tar.gz
 curl -LO https://github.com/hexawulf/stocky-cli/releases/latest/download/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
-gh attestation verify stocky-0.1.0-linux-amd64.tar.gz --repo hexawulf/stocky-cli
-tar -xzf stocky-0.1.0-linux-amd64.tar.gz && sudo install -m 0755 stocky-0.1.0-linux-amd64/stocky /usr/local/bin/stocky
+gh attestation verify stocky-1.0.0-linux-amd64.tar.gz --repo hexawulf/stocky-cli
+tar -xzf stocky-1.0.0-linux-amd64.tar.gz && sudo install -m 0755 stocky-1.0.0-linux-amd64/stocky /usr/local/bin/stocky
 ```
 
 Or install from source with Go 1.26.8+:
@@ -145,14 +147,24 @@ One static binary (`CGO_ENABLED=0`), no runtime dependencies, embedded SIL OFL 1
 | macOS | `amd64`, `arm64` | Apple Silicon & Intel via sysctl; no cgo |
 | Windows | `amd64`, `arm64` | Native registry + Win32 APIs; VT console support |
 
+## Stable from 1.0
+
+Starting with `v1.0.0`, the following interfaces are stable public contracts (additive-only within v1):
+
+- **Card snapshot schema:** `stocky.card/1` ([docs/SCHEMA.md](docs/SCHEMA.md))
+- **Share upload schema & HTTP API:** `stocky.share/1` and `/api/v1/` ([docs/SHARE-API.md](docs/SHARE-API.md))
+- **CLI commands, flags, and exit codes (`0`–`6`):** [docs/GUIDE.md](docs/GUIDE.md)
+
 ## Documentation
 
-- [Guide](docs/GUIDE.md) — every flag, themes, accents, `--logo`, OS notes (Synology, macOS, Windows), and releasing
+- [Guide](docs/GUIDE.md) — every flag, themes, accents, `--logo`, sharing, OS notes (Synology, macOS, Windows), and releasing
 - [Schema](docs/SCHEMA.md) — `stocky.card/1` specification and `stocky.discovery/2` mapping table
-- [Security review](docs/security/SECURITY_REVIEW_0.1.0.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG](CHANGELOG.md)
+- [Share API](docs/SHARE-API.md) — `stocky.share/1` and `/api/v1/` wire contract, limits, and curl examples
+- [Self-hosting](docs/SELF-HOSTING.md) — run `stocky-share` behind nginx with a hardened systemd unit
+- [Security review (1.0.0)](docs/security/SECURITY_REVIEW_1.0.0.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG](CHANGELOG.md)
 
 ---
 
 MIT licence. No trademarked distro logos are shipped.
 
-**stocky-cli `0.1.0`** · Erling Wulf Weinreich (0xWulf) · dev@0xwulf.dev
+**stocky-cli `1.0.0`** · Erling Wulf Weinreich (0xWulf) · dev@0xwulf.dev
