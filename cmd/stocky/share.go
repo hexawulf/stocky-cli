@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/hexawulf/stocky-cli/internal/collect"
-	"github.com/hexawulf/stocky-cli/internal/privacy"
 	"github.com/hexawulf/stocky-cli/internal/render"
 	"github.com/hexawulf/stocky-cli/internal/share"
 	"github.com/hexawulf/stocky-cli/internal/snapshot"
@@ -125,37 +124,13 @@ func validateShareFlags(o *shareOpts, stderr io.Writer) int {
 	if !share.AllowedSizes[strings.ToLower(strings.TrimSpace(o.size))] {
 		return fail(exitUsage, fmt.Sprintf("unsupported --size %q for share (allowed: og, square, hd, wide)", o.size))
 	}
-	if _, ok := render.GetTheme(o.theme); !ok {
-		return fail(exitUsage, fmt.Sprintf("unknown --theme %q (valid: %s)", o.theme, strings.Join(render.ThemeNames(), ", ")))
-	}
-	if o.accent != "" && !strings.EqualFold(o.accent, "auto") {
-		if !strings.HasPrefix(o.accent, "#") {
-			return fail(exitUsage, fmt.Sprintf("invalid --accent %q (expected auto or #RRGGBB)", o.accent))
-		}
-		if _, err := render.ParseHexColor(o.accent); err != nil {
-			return fail(exitUsage, err.Error())
-		}
-	}
 	if len([]rune(strings.TrimSpace(o.title))) > share.MaxTitleRunes {
 		return fail(exitUsage, fmt.Sprintf("--title exceeds %d characters", share.MaxTitleRunes))
-	}
-	if len([]rune(strings.TrimSpace(o.footer))) > share.MaxFooterRunes {
-		return fail(exitUsage, fmt.Sprintf("--footer exceeds %d characters", share.MaxFooterRunes))
-	}
-	if o.timeout <= 0 {
-		return fail(exitUsage, "--timeout must be positive")
 	}
 	if _, err := validateServerURL(o.server); err != nil {
 		return fail(exitUsage, err.Error())
 	}
-	for _, kv := range [][2]string{{"title", o.title}, {"footer", o.footer}} {
-		if kv[1] != "" {
-			if err := privacy.ValidateString(kv[0], kv[1]); err != nil {
-				return fail(exitPrivacy, err.Error())
-			}
-		}
-	}
-	return exitOK
+	return validateCommonCardFlags(o.theme, o.accent, o.title, o.footer, o.timeout, true, stderr)
 }
 
 func executeShareUpload(snap *snapshot.Snapshot, o *shareOpts, stdin io.Reader, stdout, stderr io.Writer) int {

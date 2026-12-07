@@ -85,85 +85,55 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 		}
 	}
 
-	var (
-		model   string
-		vendor  string
-		board   string
-		virt    string
-		osInfo  *snapshot.OSInfo
-		uptime  int64
-		cpuInfo *snapshot.CPUInfo
-		gpus    []snapshot.GPUInfo
-		memInfo *snapshot.MemoryInfo
-		dsk     *snapshot.DiskInfo
-		disps   []snapshot.DisplayInfo
-		batt    *snapshot.BatteryInfo
-	)
-
 	tasks := []task{
 		{"machine", func(_ context.Context) bool {
-			model, vendor, board, virt = readMachineWindows()
-			return model != ""
+			snap.Model, snap.Vendor, snap.Board, snap.VirtualType = readMachineWindows()
+			return snap.Model != ""
 		}},
 		{"os", func(_ context.Context) bool {
-			osInfo = readOSWindows()
-			return osInfo != nil
+			snap.OS = readOSWindows()
+			return snap.OS != nil
 		}},
 		{"uptime", func(_ context.Context) bool {
 			r, _, _ := procGetTickCount64.Call()
-			sec := int64(r / 1000)
-			if sec >= 60 {
-				uptime = (sec / 60) * 60
+			if sec := int64(r / 1000); sec >= 60 {
+				snap.UptimeSeconds = (sec / 60) * 60
 				return true
 			}
 			return false
 		}},
 		{"cpu", func(_ context.Context) bool {
-			cpuInfo = readCPUWindows()
-			return cpuInfo != nil
+			snap.CPUSummary = readCPUWindows()
+			return snap.CPUSummary != nil
 		}},
 		{"gpu", func(_ context.Context) bool {
-			gpus = readGPUsWindows()
-			return len(gpus) > 0
+			snap.GPUs = readGPUsWindows()
+			return len(snap.GPUs) > 0
 		}},
 		{"memory", func(_ context.Context) bool {
-			memInfo = readMemWindows()
-			return memInfo != nil
+			snap.MemorySummary = readMemWindows()
+			return snap.MemorySummary != nil
 		}},
 		{"disk", func(_ context.Context) bool {
-			dsk = readDiskWindows()
-			return dsk != nil
+			snap.Disk = readDiskWindows()
+			return snap.Disk != nil
 		}},
 		{"display", func(_ context.Context) bool {
-			disps = readDisplaysWindows()
-			return len(disps) > 0
+			snap.Displays = readDisplaysWindows()
+			return len(snap.Displays) > 0
 		}},
 		{"battery", func(_ context.Context) bool {
-			batt = readBatteryWindows()
-			return batt != nil
+			snap.Battery = readBatteryWindows()
+			return snap.Battery != nil
 		}},
 	}
 
 	timings := runConcurrent(ctx, opts.PerCollectorTimeout, tasks)
-
-	snap.Model = model
-	snap.Vendor = vendor
-	snap.Board = board
-	snap.VirtualType = virt
-	snap.OS = osInfo
-	snap.UptimeSeconds = uptime
-	snap.CPUSummary = cpuInfo
-	snap.GPUs = gpus
-	snap.MemorySummary = memInfo
-	snap.Disk = dsk
-	snap.Displays = disps
-	if len(disps) > 0 {
+	if len(snap.Displays) > 0 {
 		snap.Desktop = &snapshot.DesktopInfo{Name: "Explorer"}
 	}
 	snap.Shell = detectWindowsShell(opts)
 	snap.Terminal = collectTerminalEnv(opts)
-	snap.Battery = batt
-
 	return timings
 }
 
@@ -177,36 +147,8 @@ func readMachineWindows() (model, vendor, board, virt string) {
 	vendor, _, _ = k.GetStringValue("SystemManufacturer")
 	prod, _, _ := k.GetStringValue("SystemProductName")
 	board, _, _ = k.GetStringValue("BaseBoardProduct")
-
-	low := strings.ToLower(vendor + " " + prod)
-	switch {
-	case strings.Contains(low, "qemu"), strings.Contains(low, "kvm"):
-		virt = "kvm"
-	case strings.Contains(low, "vmware"):
-		virt = "vmware"
-	case strings.Contains(low, "virtualbox"):
-		virt = "virtualbox"
-	case strings.Contains(low, "microsoft corporation") && strings.Contains(low, "virtual machine"):
-		virt = "hyperv"
-	}
-
-	if isPlaceholderModel(vendor) {
-		vendor = ""
-	}
-	if isPlaceholderModel(prod) {
-		prod = ""
-	}
-	if isPlaceholderModel(board) {
-		board = ""
-	}
-	switch {
-	case prod != "" && vendor != "" && !strings.HasPrefix(strings.ToLower(prod), strings.ToLower(vendor)):
-		model = vendor + " " + prod
-	case prod != "":
-		model = prod
-	case board != "":
-		model = board
-	}
+	virt = matchVirtDMI(vendor + " " + prod)
+	model, vendor, board = assembleModel(vendor, prod, board)
 	return model, vendor, board, virt
 }
 

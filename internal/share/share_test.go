@@ -399,8 +399,8 @@ func TestLimiterAndClientIP(t *testing.T) {
 
 	// Idle cleanup after 2 hours evicts the entry.
 	now = now.Add(idleEvictAge + time.Minute)
-	if n := lim.Cleanup(); n != 1 {
-		t.Errorf("Cleanup evicted %d, want 1", n)
+	if n := lim.cleanupLocked(now); n != 1 {
+		t.Errorf("cleanupLocked evicted %d, want 1", n)
 	}
 
 	// ClientIP trusts X-Real-IP only from loopback/trusted proxy.

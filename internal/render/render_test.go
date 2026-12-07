@@ -177,7 +177,7 @@ func TestLayoutInvariantsAllFixturesThemesSizes(t *testing.T) {
 				// Pairwise non-overlap of top-level boxes.
 				for i := 0; i < len(boxes); i++ {
 					for j := i + 1; j < len(boxes); j++ {
-						if boxes[i].r.Overlaps(boxes[j].r) {
+						if rectOverlaps(boxes[i].r, boxes[j].r) {
 							t.Errorf("%s/%s/%s: overlap between %s (%+v) and %s (%+v)",
 								sname, th, sz.name, boxes[i].name, boxes[i].r, boxes[j].name, boxes[j].r)
 						}
@@ -195,7 +195,7 @@ func TestLayoutInvariantsAllFixturesThemesSizes(t *testing.T) {
 							sname, th, sz.name, sp.Key, sp.MeasuredVW, sp.MaxValW, sp.Value)
 					}
 					for j := i + 1; j < len(lay.Specs); j++ {
-						if sp.Rect.Overlaps(lay.Specs[j].Rect) {
+						if rectOverlaps(sp.Rect, lay.Specs[j].Rect) {
 							t.Errorf("%s/%s/%s: spec overlap %s vs %s", sname, th, sz.name, sp.Key, lay.Specs[j].Key)
 						}
 					}
@@ -532,4 +532,9 @@ func TestUserLogoRendersInEmblem(t *testing.T) {
 	if bytes.Equal(textImg.Pix, userImg.Pix) {
 		t.Fatal("--logo card pixels identical to text-tile card")
 	}
+}
+
+func rectOverlaps(r, o Rect) bool {
+	const eps = 0.01
+	return r.X+eps < o.Right() && o.X+eps < r.Right() && r.Y+eps < o.Bottom() && o.Y+eps < r.Bottom()
 }

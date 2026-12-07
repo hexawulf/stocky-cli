@@ -26,24 +26,16 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 		}
 	}
 
-	var (
-		osInfo  *snapshot.OSInfo
-		model   string
-		virt    string
-		uptime  int64
-		cpuInfo *snapshot.CPUInfo
-		gpus    []snapshot.GPUInfo
-		memInfo *snapshot.MemoryInfo
-		dsk     *snapshot.DiskInfo
-		disps   []snapshot.DisplayInfo
-		pkgs    []snapshot.PackageCount
-		loadAvg []float64
-	)
+	snap.Vendor = "Apple"
+	snap.Desktop = &snapshot.DesktopInfo{Name: "Aqua"}
+	snap.Shell = collectShellEnv(opts)
+	snap.Terminal = collectTerminalEnv(opts)
+	snap.Init = "launchd"
 
 	tasks := []task{
 		{"machine", func(_ context.Context) bool {
-			model, _ = unix.Sysctl("hw.model")
-			return model != ""
+			snap.Model, _ = unix.Sysctl("hw.model")
+			return snap.Model != ""
 		}},
 		{"os", func(_ context.Context) bool {
 			ver, _ := unix.Sysctl("kern.osproductversion")
@@ -52,27 +44,20 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 			if ver != "" {
 				pretty = "macOS " + ver
 			}
-			osInfo = &snapshot.OSInfo{
-				Name:    "macOS",
-				Version: ver,
-				ID:      "macos",
-				Pretty:  pretty,
-				Kernel:  kern,
-			}
+			snap.OS = &snapshot.OSInfo{Name: "macOS", Version: ver, ID: "macos", Pretty: pretty, Kernel: kern}
 			return true
 		}},
 		{"virtualization", func(_ context.Context) bool {
 			if v, err := unix.SysctlUint32("kern.hv_vmm_present"); err == nil && v == 1 {
-				virt = "vm"
+				snap.VirtualType = "vm"
 				return true
 			}
 			return false
 		}},
 		{"uptime", func(_ context.Context) bool {
 			if tv, err := unix.SysctlTimeval("kern.boottime"); err == nil && tv.Sec > 0 {
-				elapsed := time.Since(time.Unix(tv.Sec, 0))
-				if elapsed >= time.Minute {
-					uptime = (int64(elapsed.Seconds()) / 60) * 60
+				if elapsed := time.Since(time.Unix(tv.Sec, 0)); elapsed >= time.Minute {
+					snap.UptimeSeconds = (int64(elapsed.Seconds()) / 60) * 60
 					return true
 				}
 			}
@@ -86,33 +71,26 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 			if brand == "" && logi == 0 {
 				return false
 			}
-			cpuInfo = &snapshot.CPUInfo{
-				Model:         brand,
-				PhysicalCores: int(phys),
-				LogicalCores:  int(logi),
-				MaxMHz:        int(freq / 1_000_000),
-			}
+			snap.CPUSummary = &snapshot.CPUInfo{Model: brand, PhysicalCores: int(phys), LogicalCores: int(logi), MaxMHz: int(freq / 1_000_000)}
 			return true
 		}},
 		{"gpu+display", func(cctx context.Context) bool {
 			brand, _ := unix.Sysctl("machdep.cpu.brand_string")
 			if strings.Contains(brand, "Apple ") {
-				gpus = append(gpus, snapshot.GPUInfo{Name: brand + " GPU", Vendor: "Apple"})
+				snap.GPUs = append(snap.GPUs, snapshot.GPUInfo{Name: brand + " GPU", Vendor: "Apple"})
 			}
 			if out, ok := runProbe(cctx, opts, "system_profiler", "SPDisplaysDataType", "-json"); ok {
 				g, d := parseMacDisplaysJSON(out)
 				if len(g) > 0 {
-					gpus = g
+					snap.GPUs = g
 				}
-				disps = d
+				snap.Displays = d
 			}
-			return len(gpus) > 0 || len(disps) > 0
+			return len(snap.GPUs) > 0 || len(snap.Displays) > 0
 		}},
 		{"memory", func(cctx context.Context) bool {
-			vm, err := mem.VirtualMemoryWithContext(cctx)
-			total := uint64(0)
-			used := uint64(0)
-			if err == nil && vm != nil {
+			var total, used uint64
+			if vm, err := mem.VirtualMemoryWithContext(cctx); err == nil && vm != nil {
 				total, used = vm.Total, vm.Used
 			} else if hw, serr := unix.SysctlUint64("hw.memsize"); serr == nil {
 				total = hw
@@ -122,10 +100,9 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 			}
 			mi := &snapshot.MemoryInfo{TotalBytes: total, UsedBytes: used}
 			if sw, serr := mem.SwapMemoryWithContext(cctx); serr == nil && sw != nil {
-				mi.SwapTotalBytes = sw.Total
-				mi.SwapUsedBytes = sw.Used
+				mi.SwapTotalBytes, mi.SwapUsedBytes = sw.Total, sw.Used
 			}
-			memInfo = mi
+			snap.MemorySummary = mi
 			return true
 		}},
 		{"disk", func(cctx context.Context) bool {
@@ -133,82 +110,47 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 			if err != nil || u == nil || u.Total == 0 {
 				return false
 			}
-			dsk = &snapshot.DiskInfo{
-				Mount:      "/",
-				TotalBytes: u.Total,
-				UsedBytes:  u.Used,
-				FSType:     u.Fstype,
-			}
+			snap.Disk = &snapshot.DiskInfo{Mount: "/", TotalBytes: u.Total, UsedBytes: u.Used, FSType: u.Fstype}
 			return true
 		}},
 		{"packages", func(_ context.Context) bool {
-			pkgs = countHomebrew()
-			return len(pkgs) > 0
+			snap.Packages = countHomebrew()
+			return len(snap.Packages) > 0
 		}},
 		{"load", func(cctx context.Context) bool {
 			if avg, err := load.AvgWithContext(cctx); err == nil && avg != nil {
-				loadAvg = []float64{
-					math.Round(avg.Load1*100) / 100,
-					math.Round(avg.Load5*100) / 100,
-					math.Round(avg.Load15*100) / 100,
-				}
+				snap.Load = []float64{math.Round(avg.Load1*100) / 100, math.Round(avg.Load5*100) / 100, math.Round(avg.Load15*100) / 100}
 				return true
 			}
 			return false
 		}},
 	}
-
-	timings := runConcurrent(ctx, opts.PerCollectorTimeout, tasks)
-
-	snap.Model = model
-	snap.Vendor = "Apple"
-	snap.OS = osInfo
-	snap.VirtualType = virt
-	snap.UptimeSeconds = uptime
-	snap.CPUSummary = cpuInfo
-	snap.GPUs = gpus
-	snap.MemorySummary = memInfo
-	snap.Disk = dsk
-	snap.Displays = disps
-	snap.Desktop = &snapshot.DesktopInfo{Name: "Aqua"}
-	snap.Shell = collectShellEnv(opts)
-	snap.Terminal = collectTerminalEnv(opts)
-	snap.Init = "launchd"
-	snap.Packages = pkgs
-	snap.Load = loadAvg
-
-	return timings
+	return runConcurrent(ctx, opts.PerCollectorTimeout, tasks)
 }
 
 func countHomebrew() []snapshot.PackageCount {
 	var out []snapshot.PackageCount
-	formulae := 0
-	for _, p := range []string{"/opt/homebrew/Cellar", "/usr/local/Cellar"} {
-		if ents, err := os.ReadDir(p); err == nil {
-			for _, e := range ents {
-				if e.IsDir() {
-					formulae++
-				}
-			}
-		}
+	if n := countDirs("/opt/homebrew/Cellar", "/usr/local/Cellar"); n > 0 {
+		out = append(out, snapshot.PackageCount{Manager: "brew", Count: n})
 	}
-	if formulae > 0 {
-		out = append(out, snapshot.PackageCount{Manager: "brew", Count: formulae})
-	}
-	casks := 0
-	for _, p := range []string{"/opt/homebrew/Caskroom", "/usr/local/Caskroom"} {
-		if ents, err := os.ReadDir(p); err == nil {
-			for _, e := range ents {
-				if e.IsDir() {
-					casks++
-				}
-			}
-		}
-	}
-	if casks > 0 {
-		out = append(out, snapshot.PackageCount{Manager: "brew-cask", Count: casks})
+	if n := countDirs("/opt/homebrew/Caskroom", "/usr/local/Caskroom"); n > 0 {
+		out = append(out, snapshot.PackageCount{Manager: "brew-cask", Count: n})
 	}
 	return out
+}
+
+func countDirs(paths ...string) int {
+	n := 0
+	for _, p := range paths {
+		if ents, err := os.ReadDir(p); err == nil {
+			for _, e := range ents {
+				if e.IsDir() {
+					n++
+				}
+			}
+		}
+	}
+	return n
 }
 
 func parseMacDisplaysJSON(raw []byte) ([]snapshot.GPUInfo, []snapshot.DisplayInfo) {
