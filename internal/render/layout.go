@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/hexawulf/stocky-cli/internal/render/logos"
 	"github.com/hexawulf/stocky-cli/internal/snapshot"
 )
 
@@ -89,17 +90,20 @@ type ChipItem struct {
 
 // Layout holds all pure-geometry computed boxes for a card.
 type Layout struct {
-	Width      int
-	Height     int
-	Scale      int
-	Zoom       float64
-	Margin     float64
-	Theme      Theme
-	Accent     color.RGBA
-	AccentText color.RGBA
-	OnAccent   color.RGBA
-	Seed       string
-	Logo       image.Image
+	Width            int
+	Height           int
+	Scale            int
+	Zoom             float64
+	Margin           float64
+	Theme            Theme
+	Accent           color.RGBA
+	AccentText       color.RGBA
+	OnAccent         color.RGBA
+	Seed             string
+	Logo             image.Image
+	BuiltInLogo      image.Image
+	BuiltInLogoBadge string
+	BuiltInLogoID    string
 
 	// Named regions (all mutually non-overlapping and inside [Margin, W-Margin]).
 	EmblemBox    Rect
@@ -251,8 +255,18 @@ func ComputeLayout(snap *snapshot.Snapshot, opts Options) (*Layout, error) {
 	lay.FooterRight = snap.CollectedAt
 	lay.FooterSz = 11.5 * zoom
 
-	// Emblem copy.
-	lay.EmblemWord, lay.EmblemSub = buildEmblemText(snap)
+	// Emblem copy & optional built-in official OS logomark (never via idLike).
+	if opts.Logo == nil {
+		if img, meta, ok := resolveBuiltInLogo(snap); ok {
+			lay.BuiltInLogo = img
+			lay.BuiltInLogoBadge = meta.Badge
+			lay.BuiltInLogoID = meta.ID
+			lay.EmblemSub = buildLogoPillText(snap, meta)
+		}
+	}
+	if lay.BuiltInLogo == nil {
+		lay.EmblemWord, lay.EmblemSub = buildEmblemText(snap)
+	}
 	lay.EmblemArch = strings.ToUpper(snap.Platform)
 
 	// Header copy.
@@ -334,7 +348,11 @@ func layoutLandscape(
 		lay.EmblemWordSz -= 1.5 * lay.Zoom
 	}
 	lay.EmblemWord = ellipsize(FontSansBold, lay.EmblemWordSz, lay.EmblemWord, maxEmblemW)
-	lay.EmblemSub = ellipsize(FontMonoRegular, lay.EmblemSubSz, lay.EmblemSub, maxEmblemW)
+	subMaxW := maxEmblemW
+	if lay.BuiltInLogo != nil {
+		subMaxW = leftW - z(56)
+	}
+	lay.EmblemSub = ellipsize(FontMonoRegular, lay.EmblemSubSz, lay.EmblemSub, subMaxW)
 
 	cy := lay.EmblemBox.Bottom() + z(12)
 	for i := 0; i < maxChips; i++ {
@@ -412,7 +430,11 @@ func layoutSquare(
 		lay.EmblemWordSz -= 1.5 * lay.Zoom
 	}
 	lay.EmblemWord = ellipsize(FontSansBold, lay.EmblemWordSz, lay.EmblemWord, maxEW)
-	lay.EmblemSub = ellipsize(FontMonoRegular, lay.EmblemSubSz, lay.EmblemSub, maxEW)
+	subMaxEW := maxEW
+	if lay.BuiltInLogo != nil {
+		subMaxEW = embW - z(52)
+	}
+	lay.EmblemSub = ellipsize(FontMonoRegular, lay.EmblemSubSz, lay.EmblemSub, subMaxEW)
 
 	rx := lay.EmblemBox.Right() + gap
 	rw := contentW - embW - gap
@@ -776,6 +798,69 @@ func extractChips(snap *snapshot.Snapshot, opts Options) []ChipItem {
 		out = append(out, ChipItem{Icon: "init", Label: "ENV", Value: snap.VirtualType})
 	}
 	return out
+}
+
+func resolveBuiltInLogo(snap *snapshot.Snapshot) (image.Image, logos.Meta, bool) {
+	if snap == nil || snap.OS == nil {
+		return nil, logos.Meta{}, false
+	}
+	id := strings.ToLower(strings.TrimSpace(snap.OS.ID))
+	if id != "" {
+		if img, meta, ok := logos.For(id); ok {
+			return img, meta, true
+		}
+		// Known excluded OS IDs keep the typographic text tile and never fall
+		// back through idLike or Tux.
+		if _, known := distroAccents[id]; known {
+			return nil, logos.Meta{}, false
+		}
+	}
+	if isUnknownLinux(snap.OS) {
+		return logos.For("linux")
+	}
+	return nil, logos.Meta{}, false
+}
+
+// BuiltInLogoMeta reports which built-in OS mark, if any, a card for snap shows
+// (share pages credit its owner). User --logo files are never involved here.
+func BuiltInLogoMeta(snap *snapshot.Snapshot) (logos.Meta, bool) {
+	_, meta, ok := resolveBuiltInLogo(snap)
+	return meta, ok
+}
+
+func isUnknownLinux(osInfo *snapshot.OSInfo) bool {
+	if osInfo == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(osInfo.ID)) {
+	case "macos", "darwin", "windows", "dsm", "freebsd", "openbsd", "netbsd", "dragonfly", "solaris", "illumos":
+		return false
+	}
+	if strings.TrimSpace(osInfo.IDLike) != "" {
+		return true
+	}
+	text := strings.ToLower(osInfo.Name + " " + osInfo.Pretty + " " + osInfo.Kernel)
+	return strings.Contains(text, "linux")
+}
+
+func buildLogoPillText(snap *snapshot.Snapshot, meta logos.Meta) string {
+	brand := meta.Brand
+	if snap.OS != nil && !strings.EqualFold(strings.TrimSpace(snap.OS.ID), meta.ID) {
+		if n := strings.TrimSpace(snap.OS.Name); n != "" {
+			brand = n
+		}
+	}
+	ver := ""
+	if snap.OS != nil {
+		ver = strings.TrimSpace(snap.OS.Version)
+		if ver == "" {
+			ver = strings.TrimSpace(snap.OS.Codename)
+		}
+	}
+	if ver == "" {
+		ver = "rolling"
+	}
+	return strings.TrimSpace(brand + " " + ver)
 }
 
 func buildEmblemText(snap *snapshot.Snapshot) (word, sub string) {

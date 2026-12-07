@@ -7,6 +7,8 @@
 A small companion tool to [Stocky](https://github.com/hexawulf/stocky), the self-hosted homelab hardware inventory.
 Stocky tracks your fleet; `stocky-cli` turns one machine into a shareable spec card.
 
+**Website: [linux-machine.com](https://linux-machine.com)** — one-line install, card gallery, and public share links.
+
 ![Raspberry Pi 5 spec card rendered by stocky-cli in midnight theme](docs/screenshots/hero-pi5-midnight.png)
 
 ## What it shows — and what it never shows
@@ -105,7 +107,7 @@ Wrote my-machine.png (2400x1260, 319373 bytes)
 
 ## Share a card
 
-Turn this machine's spec card into a public, unlisted page with a random, copyable link on `linux-machine.com`:
+Turn this machine's spec card into a public, unlisted page with a random, copyable link on [linux-machine.com](https://linux-machine.com):
 
 ```bash
 # Preview in the terminal, confirm [y/N], and get an unlisted link
@@ -163,9 +165,16 @@ Starting with `v1.0.0`, the following interfaces are stable public contracts (ad
 - **Share upload schema & HTTP API:** `stocky.share/1` and `/api/v1/` ([docs/SHARE-API.md](docs/SHARE-API.md))
 - **CLI commands, flags, and exit codes (`0`–`6`):** [docs/GUIDE.md](docs/GUIDE.md)
 
+## Logos and trademarks
+
+On rendered PNG cards (both local `stocky` and shared cards on `linux-machine.com`), the left emblem tile shows the operating system's **official logomark** whenever the brand owner's written trademark policy and artwork licence permit it under a fail-closed audit (`debian`, `gentoo`, `linux` / Tux, and `nixos`). All other operating systems keep the typographic wordmark tile unchanged. Matching is exact `os.id` only (`os.idLike` never selects a distro logo), unknown Linux distributions fall back to Tux, and `--logo FILE` continues to override everything locally.
+
+Operating system logos are trademarks of their respective owners and are shown solely to identify the operating system; no affiliation or endorsement is implied. See [docs/LOGOS.md](docs/LOGOS.md) for the per-OS licence audit and [NOTICE](NOTICE) for trademark notices and attributions.
+
 ## Documentation
 
-- [Guide](docs/GUIDE.md) — every flag, themes, accents, `--logo`, sharing, OS notes (Synology, macOS, Windows), and releasing
+- [Guide](docs/GUIDE.md) — every flag, themes, accents, emblems & `--logo`, sharing, OS notes (Synology, macOS, Windows), and releasing
+- [Logos & Trademarks](docs/LOGOS.md) — fail-closed licence policy, per-OS decisions, and artwork provenance ([NOTICE](NOTICE))
 - [Schema](docs/SCHEMA.md) — `stocky.card/1` specification and `stocky.discovery/2` mapping table
 - [Share API](docs/SHARE-API.md) — `stocky.share/1` and `/api/v1/` wire contract, limits, and curl examples
 - [Self-hosting](docs/SELF-HOSTING.md) — run `stocky-share` behind nginx with a hardened systemd unit
@@ -173,6 +182,6 @@ Starting with `v1.0.0`, the following interfaces are stable public contracts (ad
 
 ---
 
-MIT licence. No trademarked distro logos are shipped.
+MIT licence (see [LICENSE](LICENSE)). Third-party OS logo licences and trademark notices are listed in [NOTICE](NOTICE) and [docs/LOGOS.md](docs/LOGOS.md).
 
-**stocky-cli `1.0.0`** · Erling Wulf Weinreich (0xWulf) · dev@0xwulf.dev
+**stocky-cli `1.1.0`** · Erling Wulf Weinreich (0xWulf) · dev@0xwulf.dev

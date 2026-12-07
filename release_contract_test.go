@@ -90,6 +90,12 @@ func TestReleaseContract(t *testing.T) {
 	must("rebuild in publish", pub, `make dist`)
 	must("stocky-share archive packaging", pub, `stocky-share-\$\{ver\}-\$\{target\}\.tar\.gz`)
 	must("stocky-share SELF-HOSTING doc", pub, `docs/SELF-HOSTING\.md`)
+	must("stocky archive NOTICE and LOGOS.md", pub, `cp README\.md LICENSE NOTICE docs/LOGOS\.md`)
+	must("stocky-share archive NOTICE and LOGOS.md", pub, `cp LICENSE NOTICE docs/LOGOS\.md docs/SELF-HOSTING\.md`)
+	must("logo artwork licences packaged", pub, `assets/logos/LICENSES/\*\.txt`)
+	if strings.Count(pub, "docs/LOGOS.md") < 3 || strings.Count(pub, "NOTICE") < 3 {
+		t.Error("release.yml publish must ship NOTICE and docs/LOGOS.md in unix, windows, and stocky-share archives")
+	}
 	must("syft pinned", pub, `anchore/syft/cmd/syft@v[0-9.]+`)
 	must("cyclonedx output", pub, `cyclonedx-json=`)
 	must("SHA256SUMS", pub, `sha256sum .* > SHA256SUMS`)

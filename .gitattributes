@@ -1,0 +1,2 @@
+# Preserve exact upstream bytes (including CRLF) for unmodified official SVG artwork
+assets/logos/src/*.svg -text
