@@ -1,6 +1,95 @@
 # stocky-cli
 
-A small companion tool to [Stocky](https://github.com/hexawulf/stocky), the self-hosted homelab hardware inventory.
-Stocky tracks your fleet; `stocky-cli` turns one machine into a shareable spec card (PNG).
+[![CI](https://github.com/hexawulf/stocky-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/hexawulf/stocky-cli/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/hexawulf/stocky-cli?color=0f766e)](https://github.com/hexawulf/stocky-cli/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-0f766e)](LICENSE)
 
-*(Initial repository scaffold — work in progress on `integration/v0.1.0`.)*
+A small companion tool to [Stocky](https://github.com/hexawulf/stocky), the self-hosted homelab hardware inventory.
+Stocky tracks your fleet; `stocky-cli` turns one machine into a shareable spec card.
+
+![Raspberry Pi 5 spec card rendered by stocky-cli in midnight theme](docs/screenshots/hero-pi5-midnight.png)
+
+## What it shows — and what it never shows
+
+- **Shows:** machine model, OS & kernel, architecture, virtualization/container type, CPU model/cores/clock, GPU(s), memory & swap meters, system disk meter, displays, desktop/session, shell, terminal, init system, package counts, CPU/SoC temperature, battery, load average, and uptime (rounded to minutes).
+- **Never collects or draws:** IP addresses (v4/v6), MAC addresses, Wi-Fi SSIDs, board/disk/system/Pi serial numbers, machine IDs, UUIDs, boot timestamps, usernames, home paths (`/home/*`, `/Users/*`, `C:\Users\*`), locale/timezone, process lists, or environment secrets. Hostname is **off** by default (`--show-hostname` opts in). Every string passes a fail-closed privacy validator before anything is written.
+
+## Install
+
+Download a release archive, verify its checksum and GitHub build attestation:
+
+```bash
+curl -LO https://github.com/hexawulf/stocky-cli/releases/latest/download/stocky-0.1.0-linux-amd64.tar.gz
+curl -LO https://github.com/hexawulf/stocky-cli/releases/latest/download/SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify stocky-0.1.0-linux-amd64.tar.gz --repo hexawulf/stocky-cli
+tar -xzf stocky-0.1.0-linux-amd64.tar.gz && sudo install -m 0755 stocky-0.1.0-linux-amd64/stocky /usr/local/bin/stocky
+```
+
+Or install from source with Go 1.26.8+:
+
+```bash
+go install github.com/hexawulf/stocky-cli/cmd/stocky@latest
+```
+
+## Usage
+
+```bash
+# 1. Default 1200x630 @2x dark card for this machine
+stocky -o my-machine.png
+
+# 2. Light theme, square social card, custom footer
+stocky -t paper -s square --footer "homelab node" -o card-square.png
+
+# 3. Emit a privacy-safe stocky.card/1 JSON snapshot (no PNG rendered)
+stocky --json > machine.json
+
+# 4. Render any saved stocky.card/1 or Stocky discovery snapshot
+stocky --from-json machine.json -t ember -s hd -o card-hd.png
+
+# 5. Fastfetch-like terminal summary (honours NO_COLOR and non-TTY stdout)
+stocky --text
+```
+
+## Gallery
+
+All screenshots below are generated from synthetic fixtures (`make gallery`):
+
+| Paper (OG 1200×630) | Ember (OG 1200×630) |
+| :---: | :---: |
+| ![ThinkPad Arch Linux paper card](docs/screenshots/laptop-paper.png) | ![Fedora Workstation ember card](docs/screenshots/desktop-ember.png) |
+| **Glacier (OG 1200×630)** | **Midnight (OG 1200×630)** |
+| ![Synology DSM glacier card](docs/screenshots/nas-glacier.png) | ![Windows 11 desktop midnight card](docs/screenshots/windows-midnight.png) |
+| **Square (1080×1080)** | **Wide Banner (1500×500)** |
+| ![MacBook Pro M4 square card](docs/screenshots/macbook-midnight-square.png) | ![Debian KVM VPS wide banner](docs/screenshots/vps-paper-wide.png) |
+
+## Part of the Stocky family
+
+[Stocky](https://github.com/hexawulf/stocky) is a self-hosted homelab hardware inventory and spare parts ledger ([try the live demo](https://stocky.piapps.dev/demo)).
+`stocky-cli` works completely standalone with no Stocky server required, and can also render Stocky's `stocky.discovery/1` and `/2` snapshots while stripping all serials, MACs, `machineIdHash`, and hostnames:
+
+```bash
+stocky --from-json host-discovery.json -o host-card.png
+```
+
+## Platforms
+
+One static binary (`CGO_ENABLED=0`), no runtime dependencies, embedded SIL OFL 1.1 fonts (Inter + JetBrains Mono NL):
+
+| OS | Architectures | Notes |
+|---|---|---|
+| Linux | `amd64`, `arm64`, `armv7`, `armv6`, `386` | Desktops, servers, Raspberry Pi, Synology DSM, WSL2, containers |
+| macOS | `amd64`, `arm64` | Apple Silicon & Intel via sysctl; no cgo |
+| Windows | `amd64`, `arm64` | Native registry + Win32 APIs; VT console support |
+
+## Documentation
+
+- [Guide](docs/GUIDE.md) — every flag, themes, accents, `--logo`, OS notes (Synology, macOS, Windows), and releasing
+- [Schema](docs/SCHEMA.md) — `stocky.card/1` specification and `stocky.discovery/2` mapping table
+- [Security review](docs/security/SECURITY_REVIEW_0.1.0.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG](CHANGELOG.md)
+
+---
+
+MIT licence. No trademarked distro logos are shipped.
+
+**stocky-cli `0.1.0`** · Erling Wulf Weinreich (0xWulf) · dev@0xwulf.dev

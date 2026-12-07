@@ -251,6 +251,34 @@ func TestDeterminism(t *testing.T) {
 	}
 }
 
+func TestComputeLayoutPixelCap(t *testing.T) {
+	snap := &snapshot.Snapshot{Schema: snapshot.SchemaV1, Platform: "x86_64"}
+	// 7680x4320 @ scale 4 = 530,841,600 px > 64,000,000 cap -> must fail.
+	if _, err := ComputeLayout(snap, Options{Width: 7680, Height: 4320, Scale: 4, Theme: "midnight"}); err == nil {
+		t.Fatal("expected error when Width*Scale*Height*Scale exceeds MaxOutputPixels")
+	}
+}
+
+func TestLoadLogoSecurityBounds(t *testing.T) {
+	dir := t.TempDir()
+	// Oversized file (> 4 MiB) must be rejected before decode.
+	big := filepath.Join(dir, "big.png")
+	if err := os.WriteFile(big, make([]byte, MaxLogoBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadLogo(big); err == nil {
+		t.Fatal("expected error for logo > 4 MiB")
+	}
+	// Corrupt header must fail DecodeConfig cleanly.
+	bad := filepath.Join(dir, "bad.png")
+	if err := os.WriteFile(bad, []byte("not an image"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadLogo(bad); err == nil {
+		t.Fatal("expected error for invalid logo header")
+	}
+}
+
 func TestGoldenCards(t *testing.T) {
 	goldenDir := filepath.Join("..", "..", "testdata", "golden")
 	cases := []struct {
