@@ -821,6 +821,13 @@ func resolveBuiltInLogo(snap *snapshot.Snapshot) (image.Image, logos.Meta, bool)
 	return nil, logos.Meta{}, false
 }
 
+// BuiltInLogoMeta reports which built-in OS mark, if any, a card for snap shows
+// (share pages credit its owner). User --logo files are never involved here.
+func BuiltInLogoMeta(snap *snapshot.Snapshot) (logos.Meta, bool) {
+	_, meta, ok := resolveBuiltInLogo(snap)
+	return meta, ok
+}
+
 func isUnknownLinux(osInfo *snapshot.OSInfo) bool {
 	if osInfo == nil {
 		return false

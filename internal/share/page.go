@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"strings"
 
+	"github.com/hexawulf/stocky-cli/internal/render"
 	"github.com/hexawulf/stocky-cli/internal/snapshot"
 )
 
@@ -25,6 +26,9 @@ type PageData struct {
 	CreatedDate  string
 	ReportMailto string
 	InstallCmd   string
+	LogoBrand    string // set only when the card shows a built-in OS mark
+	LogoHomepage string
+	LogoTM       string
 }
 
 var cardPageTmpl = template.Must(template.New("card").Parse(`<!DOCTYPE html>
@@ -82,6 +86,9 @@ var cardPageTmpl = template.Must(template.New("card").Parse(`<!DOCTYPE html>
         <span aria-hidden="true">·</span>
         <a href="{{.ReportMailto}}">Report this card</a>
       </p>
+      {{- if .LogoBrand}}
+      <p class="share-credit"><a href="{{.LogoHomepage}}">{{.LogoBrand}}</a> logo shown only to identify the operating system; this site is not affiliated with or endorsed by its owner. {{.LogoTM}}</p>
+      {{- end}}
     </section>
 
     <section class="make-own" aria-labelledby="make-own-heading">
@@ -143,7 +150,7 @@ func BuildPageData(id string, snap *snapshot.Snapshot, opts Options, publicURL s
 	if desc == "" {
 		desc = "Machine spec card generated with stocky-cli"
 	}
-	return PageData{
+	pd := PageData{
 		ID: id, Title: title, PageTitle: title + " — stocky card",
 		Description: desc, AltText: "Spec card: " + joinNonEmpty(", ", title, osStr, cpuStr),
 		CardURL: base + "/c/" + id, ImageURL: base + "/c/" + id + ".png",
@@ -152,6 +159,10 @@ func BuildPageData(id string, snap *snapshot.Snapshot, opts Options, publicURL s
 		ReportMailto: "mailto:dev@0xwulf.dev?subject=Report%20card%20" + id,
 		InstallCmd:   "curl -fsSL https://linux-machine.com/install.sh | sh",
 	}
+	if m, ok := render.BuiltInLogoMeta(snap); ok {
+		pd.LogoBrand, pd.LogoHomepage, pd.LogoTM = m.Brand, m.Homepage, m.Trademark
+	}
+	return pd
 }
 
 func joinNonEmpty(sep string, vals ...string) string {

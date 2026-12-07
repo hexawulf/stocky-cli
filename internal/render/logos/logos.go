@@ -23,6 +23,8 @@ type Meta struct {
 	Owner      string `json:"owner"`
 	Variant    string `json:"variant"`
 	Badge      string `json:"badge"`
+	Homepage   string `json:"homepage"`
+	Trademark  string `json:"trademark"`
 	ArtworkURL string `json:"artworkURL"`
 	PolicyURL  string `json:"policyURL"`
 	Licence    string `json:"licence"`
