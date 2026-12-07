@@ -22,8 +22,7 @@
 - `--accent auto|#RRGGBB`: `auto` picks from the 20-distro accent table based on `os.id`/`os.idLike`; `#RRGGBB` overrides with any custom hex colour. Emblem text and accent label contrast are automatically kept ≥ 4.5:1.
 - `--title TEXT`: Override the card headline (validated for privacy).
 - `--footer TEXT`: Centred footer caption (max 60 characters, validated for privacy).
-- `--logo FILE`: Replace the emblem tile (whether a built-in OS logomark or the typographic wordmark) with a user-supplied PNG or JPEG image (max 4 MiB, max `4096×4096` checked before full decode). Local rendering only; rejected by `stocky share`.
-- **Built-in OS emblems:** Cards rendered for licence-verified operating systems (`debian`, `gentoo`, `linux` / Tux, `nixos`; see [LOGOS.md](LOGOS.md)) display the official unmodified logomark centred in the upper ~60 % of the emblem tile (on a neutral badge when needed for ≥ 3:1 contrast) above a `<Brand> <version>` pill and the architecture caption. Matching uses exact lowercase `os.id` only — `os.idLike` never selects a distro logo. Unknown Linux distributions fall back to Tux; excluded brands and unknown non-Linux systems keep the unchanged typographic text tile. `--logo FILE` always overrides the built-in emblem. `--text` terminal output is unchanged.
+- `--logo FILE`: Replace the typographic OS wordmark emblem tile with a user-supplied PNG or JPEG image (max 4 MiB, max `4096×4096` checked before full decode). Local rendering only; rejected by `stocky share`.
 - `--hide LIST` / `--only LIST`: Comma-separated field keys (`cpu`, `gpu`, `os`, `kernel`, `display`, `desktop`, `shell`, `terminal`, `packages`, `init`, `board`, `load`, `memory`, `swap`, `disk`, `temperature`, `battery`, `uptime`, `virtualization`).
 
 ### Data, Privacy & Execution

@@ -46,11 +46,15 @@ func TestSharePageContractAndNoInlineCode(t *testing.T) {
 		`Erling Wulf Weinreich (0xWulf)`,
 		`href="/privacy/">Privacy</a>`,
 		`href="/status/">Server status</a>`,
-		`https://github.com/hexawulf/stocky-cli/blob/main/docs/LOGOS.md`,
 	}
 	for _, want := range required {
 		if !strings.Contains(html, want) {
 			t.Errorf("share page missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{`footer-trademarks`, `share-credit`, `docs/LOGOS.md`} {
+		if strings.Contains(html, forbidden) {
+			t.Errorf("share page must not contain %q", forbidden)
 		}
 	}
 
