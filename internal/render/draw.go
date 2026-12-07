@@ -56,10 +56,10 @@ func Draw(l *Layout) (*image.RGBA, error) {
 	drawEmblem(dst, l, z, zz)
 
 	// 3. Status chips.
+	borderW := math.Max(1, sc)
 	for _, ch := range l.Chips {
 		r := ch.Rect
-		fillRoundedRect(dst, z(r.X), z(r.Y), z(r.W), z(r.H), zz(10), th.Surface)
-		strokeRoundedRect(dst, z(r.X), z(r.Y), z(r.W), z(r.H), zz(10), math.Max(1, sc), th.Border)
+		drawPanel(dst, z(r.X), z(r.Y), z(r.W), z(r.H), zz(10), borderW, th.Surface, th.Border)
 		iconSz := zz(14)
 		drawIcon(dst, ch.Icon, z(r.X)+zz(13), z(r.Y)+(z(r.H)-iconSz)/2, iconSz, l.AccentText)
 		drawText(dst, FontMonoMedium, z(ch.FontSize), z(r.X)+zz(35), z(r.Y)+z(r.H)*0.63, th.TextPrimary, ch.Text)
@@ -71,13 +71,12 @@ func Draw(l *Layout) (*image.RGBA, error) {
 	drawText(dst, FontSansBold, z(l.TitleSz), z(hr.X), z(hr.Y)+zz(48), th.TextPrimary, l.TitleText)
 	drawText(dst, FontMonoRegular, z(l.SubtitleSz), z(hr.X), z(hr.Y)+zz(72), th.TextSecondary, l.SubtitleText)
 	divY := z(hr.Bottom()) + zz(3)
-	fillLine(dst, z(hr.X), divY, z(hr.Right()), divY, math.Max(1, sc), th.Border)
+	fillLine(dst, z(hr.X), divY, z(hr.Right()), divY, borderW, th.Border)
 	fillLine(dst, z(hr.X), divY, z(hr.X)+zz(72), divY, math.Max(2, 2.2*sc), l.Accent)
 
 	// 5. Spec Grid container + cells.
 	sp := l.SpecPanelBox
-	fillRoundedRect(dst, z(sp.X), z(sp.Y), z(sp.W), z(sp.H), zz(14), th.Surface)
-	strokeRoundedRect(dst, z(sp.X), z(sp.Y), z(sp.W), z(sp.H), zz(14), math.Max(1, sc), th.Border)
+	drawPanel(dst, z(sp.X), z(sp.Y), z(sp.W), z(sp.H), zz(14), borderW, th.Surface, th.Border)
 
 	for _, item := range l.Specs {
 		r := item.Rect
@@ -90,8 +89,7 @@ func Draw(l *Layout) (*image.RGBA, error) {
 	// 6. Meters row (Memory, Swap, Disk).
 	for _, m := range l.Meters {
 		r := m.Rect
-		fillRoundedRect(dst, z(r.X), z(r.Y), z(r.W), z(r.H), zz(12), th.Surface)
-		strokeRoundedRect(dst, z(r.X), z(r.Y), z(r.W), z(r.H), zz(12), math.Max(1, sc), th.Border)
+		drawPanel(dst, z(r.X), z(r.Y), z(r.W), z(r.H), zz(12), borderW, th.Surface, th.Border)
 
 		pad := zz(14)
 		drawText(dst, FontSansBold, z(m.LabelSize), z(r.X)+pad, z(r.Y)+zz(22), th.TextMuted, m.Label)
@@ -132,6 +130,11 @@ func Draw(l *Layout) (*image.RGBA, error) {
 	}
 
 	return dst, nil
+}
+
+func drawPanel(dst *image.RGBA, x, y, w, h, r, sw float64, fill, border color.RGBA) {
+	fillRoundedRect(dst, x, y, w, h, r, fill)
+	strokeRoundedRect(dst, x, y, w, h, r, sw, border)
 }
 
 func drawEmblem(dst *image.RGBA, l *Layout, z, zz func(float64) float64) {
