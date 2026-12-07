@@ -30,34 +30,14 @@ const (
 )
 
 // AllowedSizes lists the card size presets accepted by the share service.
-var AllowedSizes = map[string]bool{
-	"og":     true,
-	"square": true,
-	"hd":     true,
-	"wide":   true,
-}
+var AllowedSizes = map[string]bool{"og": true, "square": true, "hd": true, "wide": true}
 
 // AllowedFieldKeys lists the documented --hide / --only field keys.
 var AllowedFieldKeys = map[string]bool{
-	"cpu":            true,
-	"gpu":            true,
-	"os":             true,
-	"kernel":         true,
-	"display":        true,
-	"desktop":        true,
-	"shell":          true,
-	"terminal":       true,
-	"packages":       true,
-	"init":           true,
-	"board":          true,
-	"load":           true,
-	"memory":         true,
-	"swap":           true,
-	"disk":           true,
-	"temperature":    true,
-	"battery":        true,
-	"uptime":         true,
-	"virtualization": true,
+	"cpu": true, "gpu": true, "os": true, "kernel": true, "display": true,
+	"desktop": true, "shell": true, "terminal": true, "packages": true, "init": true,
+	"board": true, "load": true, "memory": true, "swap": true, "disk": true,
+	"temperature": true, "battery": true, "uptime": true, "virtualization": true,
 }
 
 // Request is the POST /api/v1/cards JSON payload (stocky.share/1).

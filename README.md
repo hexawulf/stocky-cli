@@ -93,6 +93,27 @@ Wrote my-machine.png (2400x1260, 319373 bytes)
 
 `-q` turns the summary off, `-o -` (PNG on stdout) never prints it, and `--json` keeps stdout pure JSON.
 
+## Share a card
+
+Turn this machine's spec card into a public, unlisted page with a random, copyable link on `linux-machine.com`:
+
+```bash
+# Preview in the terminal, confirm [y/N], and get an unlisted link
+stocky share
+
+# Pick a theme/size, skip the prompt, and copy the URL to your clipboard
+stocky share -t paper -s square --yes --copy
+
+# Render a local PNG and share it in one step (one confirmation)
+stocky card --share -o my-machine.png
+
+# List your shared cards and delete one later
+stocky share --list
+stocky share --delete 7fKq2mXwZ9aB
+```
+
+Only the privacy-validated `stocky.card/1` JSON snapshot and render options are uploaded — never a PNG, never the hostname (`--show-hostname` is rejected), and never `--logo`. The server re-validates every string, renders the PNG itself, and returns a one-time delete token stored locally in a `0600` state file.
+
 ## Gallery
 
 All screenshots below are generated from synthetic fixtures (`make gallery`):

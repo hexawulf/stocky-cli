@@ -5,6 +5,7 @@
 | Command | Purpose |
 |---|---|
 | `stocky [card] [flags]` | Collect specs from the local machine (or `--from-json`) and render a PNG card (default command) |
+| `stocky share [flags]` | Upload a privacy-validated `stocky.card/1` snapshot to get an unlisted public link on `linux-machine.com` |
 | `stocky version` | Print `stocky <version>` |
 | `stocky help` | Print grouped flag help |
 | `stocky collect` | Reserved for `stocky-cli 0.2` (Stocky discovery ingest); exits `2` |
@@ -35,6 +36,15 @@
 - `-f, --force`: Overwrite an existing output file (default refuses with exit code `3`).
 - `-q, --quiet` / `-v, --verbose`: Quiet suppresses the terminal summary and the `Wrote` line; verbose prints per-collector timings, stage timings, peak RSS, and every drawn string to stderr.
 
+### Sharing (`stocky share` and `stocky card --share`)
+- `--share`: When passed to `stocky card`, writes the local PNG (if `-o` is set) and uploads the card with one confirmation.
+- `--yes`: Skip the interactive `Share this card publicly? [y/N]` prompt (required when stdin is not a TTY; otherwise exit `2`).
+- `--copy`: Copy the resulting link to the clipboard (`wl-copy`, `xclip`, `xsel`, `pbcopy`, `clip.exe`, or OSC 52 on a TTY). Never fails the command if no clipboard tool is available.
+- `--server URL`: Share service base URL (env `STOCKY_SHARE_URL`; default `https://linux-machine.com`). Requires `https://`, except `http://` for loopback (`127.0.0.1` / `localhost`).
+- `--list`: List locally recorded shared cards from the `0600` state file (`$XDG_STATE_HOME/stocky/shares.json` on Linux, `~/Library/Application Support/stocky/shares.json` on macOS, `%LocalAppData%\stocky\shares.json` on Windows).
+- `--delete ID|URL [--token T]`: Remove a shared card using the stored delete token (or `--token`) and prune the local state entry on HTTP 204 or 404.
+- Constraints: `share` accepts sizes `og`, `square`, `hd`, `wide` (scale fixed at `2`). Combining `share` with `--show-hostname`, `--logo`, or `-o -` is a usage error (exit `2`).
+
 ## Exit Codes
 
 | Code | Meaning |
@@ -43,8 +53,9 @@
 | `1` | Runtime or I/O error |
 | `2` | Usage error (bad flag/value or reserved command `collect`/`push`) |
 | `3` | Refused to overwrite existing output file (use `-f/--force`) |
-| `4` | Fail-closed privacy validation failure |
+| `4` | Fail-closed privacy validation failure (local or server HTTP 422) |
 | `5` | Invalid input snapshot or logo (bad JSON, unknown schema, oversized) |
+| `6` | Share service error (network failure, HTTP 429 rate limit, 5xx) |
 
 ## Pipelines (`--from-json`)
 

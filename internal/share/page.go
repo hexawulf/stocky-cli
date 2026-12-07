@@ -113,26 +113,18 @@ var cardPageTmpl = template.Must(template.New("card").Parse(`<!DOCTYPE html>
 // BuildPageData constructs template data from a validated snapshot, options, and URLs.
 func BuildPageData(id string, snap *snapshot.Snapshot, opts Options, publicURL string, pxW, pxH int, createdDate string) PageData {
 	base := strings.TrimRight(publicURL, "/")
-	cardURL := base + "/c/" + id
-	imageURL := base + "/c/" + id + ".png"
-
 	title := strings.TrimSpace(opts.Title)
-	if title == "" && snap != nil {
-		title = strings.TrimSpace(snap.Model)
-	}
-	if title == "" && snap != nil && snap.OS != nil {
-		title = strings.TrimSpace(snap.OS.Pretty)
-	}
-	if title == "" {
-		title = "Linux Machine"
-	}
-
 	var osStr, cpuStr, memStr string
 	if snap != nil {
+		if title == "" {
+			title = strings.TrimSpace(snap.Model)
+		}
 		if snap.OS != nil {
-			osStr = strings.TrimSpace(snap.OS.Pretty)
-			if osStr == "" {
+			if osStr = strings.TrimSpace(snap.OS.Pretty); osStr == "" {
 				osStr = strings.TrimSpace(snap.OS.Name)
+			}
+			if title == "" {
+				title = osStr
 			}
 		}
 		if snap.CPUSummary != nil {
@@ -142,42 +134,32 @@ func BuildPageData(id string, snap *snapshot.Snapshot, opts Options, publicURL s
 			memStr = formatMemSummary(snap.MemorySummary.TotalBytes)
 		}
 	}
-
-	var descParts []string
-	for _, s := range []string{osStr, cpuStr, memStr} {
-		if s != "" {
-			descParts = append(descParts, s)
-		}
+	if title == "" {
+		title = "Linux Machine"
 	}
-	desc := strings.Join(descParts, " · ")
+	desc := joinNonEmpty(" · ", osStr, cpuStr, memStr)
 	if desc == "" {
 		desc = "Machine spec card generated with stocky-cli"
 	}
-
-	var altParts []string
-	for _, s := range []string{title, osStr, cpuStr} {
-		if s != "" {
-			altParts = append(altParts, s)
-		}
-	}
-	altText := "Spec card: " + strings.Join(altParts, ", ")
-
 	return PageData{
-		ID:           id,
-		Title:        title,
-		PageTitle:    title + " — stocky card",
-		Description:  desc,
-		AltText:      altText,
-		CardURL:      cardURL,
-		ImageURL:     imageURL,
-		ImagePath:    "/c/" + id + ".png",
-		DownloadName: "stocky-" + id + ".png",
-		Width:        pxW,
-		Height:       pxH,
-		CreatedDate:  createdDate,
+		ID: id, Title: title, PageTitle: title + " — stocky card",
+		Description: desc, AltText: "Spec card: " + joinNonEmpty(", ", title, osStr, cpuStr),
+		CardURL: base + "/c/" + id, ImageURL: base + "/c/" + id + ".png",
+		ImagePath: "/c/" + id + ".png", DownloadName: "stocky-" + id + ".png",
+		Width: pxW, Height: pxH, CreatedDate: createdDate,
 		ReportMailto: "mailto:dev@0xwulf.dev?subject=Report%20card%20" + id,
 		InstallCmd:   "curl -fsSL https://linux-machine.com/install.sh | sh",
 	}
+}
+
+func joinNonEmpty(sep string, vals ...string) string {
+	var out []string
+	for _, v := range vals {
+		if v != "" {
+			out = append(out, v)
+		}
+	}
+	return strings.Join(out, sep)
 }
 
 // RenderPage renders the static HTML page for a shared card via html/template.

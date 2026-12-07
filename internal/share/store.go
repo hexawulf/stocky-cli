@@ -89,6 +89,7 @@ func (s *Store) CDir() string { return s.cDir }
 
 func (s *Store) measure() error {
 	var total int64
+	cards := 0
 	for _, dir := range []string{s.cDir, s.metaDir} {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -98,26 +99,16 @@ func (s *Store) measure() error {
 			if e.IsDir() {
 				continue
 			}
-			info, err := e.Info()
-			if err != nil {
-				continue
+			if info, err := e.Info(); err == nil {
+				total += info.Size()
 			}
-			total += info.Size()
-		}
-	}
-	metaEntries, err := os.ReadDir(s.metaDir)
-	if err != nil {
-		return fmt.Errorf("read meta dir: %w", err)
-	}
-	cards := 0
-	for _, e := range metaEntries {
-		if !e.IsDir() && filepath.Ext(e.Name()) == ".json" {
-			cards++
+			if dir == s.metaDir && filepath.Ext(e.Name()) == ".json" {
+				cards++
+			}
 		}
 	}
 	s.mu.Lock()
-	s.totalBytes = total
-	s.cardCount = cards
+	s.totalBytes, s.cardCount = total, cards
 	s.mu.Unlock()
 	return nil
 }
@@ -153,9 +144,8 @@ func (s *Store) Save(meta CardMeta, pngBytes, htmlBytes []byte) error {
 	if err != nil {
 		return fmt.Errorf("marshal meta: %w", err)
 	}
-	meta.Bytes = int64(len(pngBytes) + len(htmlBytes) + len(metaRaw) + 1)
-	metaRaw, err = json.MarshalIndent(meta, "", "  ")
-	if err != nil {
+	meta.Bytes += int64(len(metaRaw) + 1)
+	if metaRaw, err = json.MarshalIndent(meta, "", "  "); err != nil {
 		return fmt.Errorf("marshal meta: %w", err)
 	}
 	metaRaw = append(metaRaw, '\n')
@@ -339,23 +329,15 @@ func writeAtomicSync(dir, dst string, data []byte, perm os.FileMode) error {
 	}
 	tmpName := tmp.Name()
 	cleanup := func() { _ = os.Remove(tmpName) }
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
+	if _, err = tmp.Write(data); err == nil {
+		if err = tmp.Sync(); err == nil {
+			err = tmp.Chmod(perm)
+		}
 	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
 	}
-	if err := tmp.Chmod(perm); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
+	if err != nil {
 		cleanup()
 		return err
 	}
