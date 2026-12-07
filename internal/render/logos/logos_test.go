@@ -47,6 +47,9 @@ func verifyManifestIntegrity(t *testing.T, logosDir, srcDir, docsPath string) er
 		}
 		manifestIDs[m.ID] = m
 
+		if !strings.HasPrefix(m.Homepage, "https://") || m.Trademark == "" {
+			t.Errorf("%s: manifest needs an https homepage (share pages link the brand name to it) and a trademark line", m.ID)
+		}
 		if m.Brand == "" || m.Owner == "" || m.ArtworkURL == "" || m.PolicyURL == "" || m.Licence == "" || m.Retrieved == "" {
 			t.Errorf("manifest %q has empty required metadata field: %+v", m.ID, m)
 		}

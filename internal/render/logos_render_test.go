@@ -331,3 +331,16 @@ func TestGenerateContactSheets(t *testing.T) {
 		t.Logf("wrote %s (%dx%d, %d bytes)", dst, sheetW, sheetH, len(raw))
 	}
 }
+
+func TestBuiltInLogoSourceIsBoundedMipLevel(t *testing.T) {
+	for _, id := range []string{"debian", "gentoo", "linux", "nixos"} {
+		_, lay, err := Card(synthSnap(id, id, "1.0", ""), Options{Width: 1200, Height: 630, Scale: 2, Theme: "midnight", Accent: "auto", Version: "1.1.0"})
+		if err != nil || lay.BuiltInLogo == nil {
+			t.Fatalf("%s: err=%v logo=%v", id, err, lay != nil && lay.BuiltInLogo != nil)
+		}
+		src := builtInLogoSource(lay, 240, 240)
+		if b := src.Bounds(); max(b.Dx(), b.Dy()) >= 2*240 || max(b.Dx(), b.Dy()) < 240 {
+			t.Errorf("%s: source %v for a 240px draw; want long edge in [240, 480)", id, b)
+		}
+	}
+}

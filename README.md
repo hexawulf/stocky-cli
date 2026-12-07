@@ -7,6 +7,8 @@
 A small companion tool to [Stocky](https://github.com/hexawulf/stocky), the self-hosted homelab hardware inventory.
 Stocky tracks your fleet; `stocky-cli` turns one machine into a shareable spec card.
 
+**Website: [linux-machine.com](https://linux-machine.com)** — one-line install, card gallery, and public share links.
+
 ![Raspberry Pi 5 spec card rendered by stocky-cli in midnight theme](docs/screenshots/hero-pi5-midnight.png)
 
 ## What it shows — and what it never shows
@@ -105,7 +107,7 @@ Wrote my-machine.png (2400x1260, 319373 bytes)
 
 ## Share a card
 
-Turn this machine's spec card into a public, unlisted page with a random, copyable link on `linux-machine.com`:
+Turn this machine's spec card into a public, unlisted page with a random, copyable link on [linux-machine.com](https://linux-machine.com):
 
 ```bash
 # Preview in the terminal, confirm [y/N], and get an unlisted link

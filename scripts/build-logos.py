@@ -94,6 +94,8 @@ def main() -> None:
                 "id": os_id,
                 "brand": e["brand"],
                 "owner": e["owner"],
+                "homepage": e["homepage"],
+                "trademark": e["trademark"],
                 "variant": e["variant"],
                 "badge": e["badge"],
                 "artworkURL": e["artworkURL"],

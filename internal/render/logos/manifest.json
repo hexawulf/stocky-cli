@@ -5,6 +5,7 @@
       "badge": "light",
       "brand": "Debian",
       "height": 1024,
+      "homepage": "https://www.debian.org/",
       "id": "debian",
       "licence": "CC-BY-SA-3.0 OR LGPL-3.0-or-later",
       "owner": "Software in the Public Interest, Inc.",
@@ -12,6 +13,7 @@
       "policyURL": "https://www.debian.org/trademark",
       "retrieved": "2026-12-07",
       "srcSHA256": "89a3ca1a1bc91610edcc637457e7275a159309f4621829b2a0170e28970cac20",
+      "trademark": "Debian is a registered trademark owned by Software in the Public Interest, Inc.",
       "variant": "full-color-symbol",
       "width": 822
     },
@@ -20,6 +22,7 @@
       "badge": "dark",
       "brand": "Gentoo",
       "height": 512,
+      "homepage": "https://www.gentoo.org/",
       "id": "gentoo",
       "licence": "CC-BY-SA-2.5 / CC-BY-SA-4.0",
       "owner": "Gentoo Foundation, Inc. & Förderverein Gentoo e.V.",
@@ -27,6 +30,7 @@
       "policyURL": "https://www.gentoo.org/inside-gentoo/foundation/name-logo-guidelines.html",
       "retrieved": "2026-12-07",
       "srcSHA256": "a6ee658fe701dc7efa42fc88644b02a9d188db49aded0784c4db1940583362f8",
+      "trademark": "Gentoo is a trademark of the Gentoo Foundation, Inc. and of Förderverein Gentoo e.V.",
       "variant": "full-color-symbol",
       "width": 512
     },
@@ -35,6 +39,7 @@
       "badge": "light",
       "brand": "Linux",
       "height": 512,
+      "homepage": "https://www.kernel.org/",
       "id": "linux",
       "licence": "CC0-1.0 (vector) / Larry Ewing permission (attribution)",
       "owner": "Larry Ewing (1996); Garrett LeSage & IFo Hancroft (vector)",
@@ -42,6 +47,7 @@
       "policyURL": "https://www.linuxfoundation.org/legal/the-linux-mark",
       "retrieved": "2026-12-07",
       "srcSHA256": "a31038faddfc457ada7948ab18c5cd8bad68863f5520144d5cbed5acb84f7b33",
+      "trademark": "Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries. Tux by Larry Ewing and The GIMP.",
       "variant": "full-color-symbol",
       "width": 420
     },
@@ -49,16 +55,18 @@
       "artworkURL": "https://brand.nixos.org/logos/nixos-logomark-white-flat-recommended.svg",
       "badge": "none",
       "brand": "NixOS",
-      "height": 951,
+      "height": 713,
+      "homepage": "https://nixos.org/",
       "id": "nixos",
       "licence": "CC-BY-4.0",
       "owner": "NixOS Project / NixOS Foundation",
-      "pngSHA256": "9ce96cf23ee02efb70c90a874e96d74d1cc10de59d7379c9db1bb35dc275d9bb",
+      "pngSHA256": "c038c83b96dfb25b760c85b18d95302bb74450c1923e0d14ba1961c294eb6e8f",
       "policyURL": "https://raw.githubusercontent.com/NixOS/branding/main/README.md",
       "retrieved": "2026-12-07",
       "srcSHA256": "58d2c9784aba95b82e24bc236b6394ca0ae1ca7865ee0b6cb3efcda48684df38",
+      "trademark": "NixOS logo by the NixOS Project and contributors, licensed under CC BY 4.0.",
       "variant": "monochrome-white",
-      "width": 1024
+      "width": 768
     }
   ]
 }
