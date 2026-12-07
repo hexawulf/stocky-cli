@@ -1,0 +1,317 @@
+package render
+
+import (
+	"bytes"
+	"flag"
+	"image/color"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/hexawulf/stocky-cli/internal/privacy"
+	"github.com/hexawulf/stocky-cli/internal/snapshot"
+)
+
+var updateGolden = flag.Bool("update", false, "regenerate golden PNG fixtures")
+
+func TestThemeContrastWCAG(t *testing.T) {
+	for _, name := range ThemeNames() {
+		th, ok := GetTheme(name)
+		if !ok {
+			t.Fatalf("missing theme %q", name)
+		}
+		bgs := []struct {
+			name string
+			c    color.RGBA
+		}{
+			{"Bg", th.Bg},
+			{"Surface", th.Surface},
+		}
+		fgs := []struct {
+			name string
+			c    color.RGBA
+		}{
+			{"TextPrimary", th.TextPrimary},
+			{"TextSecondary", th.TextSecondary},
+			{"TextMuted", th.TextMuted},
+		}
+		for _, bg := range bgs {
+			for _, fg := range fgs {
+				ratio := ContrastRatio(fg.c, bg.c)
+				if ratio < 4.5 {
+					t.Errorf("theme %s: %s on %s contrast = %.2f (< 4.5)", name, fg.name, bg.name, ratio)
+				}
+			}
+			// Check contour worst-case shift still keeps TextMuted >= 4.5.
+			shifted := bg.c
+			if th.Dark {
+				shifted.R = clampU8(int(shifted.R) + th.ContourDelta)
+				shifted.G = clampU8(int(shifted.G) + th.ContourDelta)
+				shifted.B = clampU8(int(shifted.B) + th.ContourDelta + 2)
+			} else {
+				shifted.R = clampU8(int(shifted.R) - th.ContourDelta)
+				shifted.G = clampU8(int(shifted.G) - th.ContourDelta)
+				shifted.B = clampU8(int(shifted.B) - th.ContourDelta)
+			}
+			if r := ContrastRatio(th.TextMuted, shifted); r < 4.5 {
+				t.Errorf("theme %s: TextMuted on contour-shifted %s contrast = %.2f (< 4.5)", name, bg.name, r)
+			}
+		}
+
+		// Verify every distro accent produces >= 4.5 contrast for OnAccent and AccentText.
+		for distro, acc := range distroAccents {
+			on := PickOnAccent(acc)
+			if r := ContrastRatio(on, acc); r < 4.5 {
+				t.Errorf("distro %s: PickOnAccent contrast = %.2f (< 4.5)", distro, r)
+			}
+			adj := EnsureAccentText(acc, th.Surface)
+			if r := ContrastRatio(adj, th.Surface); r < 4.5 {
+				t.Errorf("theme %s distro %s: EnsureAccentText contrast = %.2f (< 4.5)", name, distro, r)
+			}
+		}
+	}
+}
+
+func loadAllFixtureSnapshots(t *testing.T) map[string]*snapshot.Snapshot {
+	t.Helper()
+	out := map[string]*snapshot.Snapshot{}
+
+	loadDir := func(prefix, dir string) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatalf("readdir %s: %v", dir, err)
+		}
+		for _, e := range entries {
+			if !strings.HasSuffix(e.Name(), ".json") || e.Name() == "invalid-json.json" {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			snap, err := snapshot.Parse(raw, false)
+			if err != nil {
+				t.Fatalf("Parse %s/%s: %v", prefix, e.Name(), err)
+			}
+			out[prefix+strings.TrimSuffix(e.Name(), ".json")] = snap
+		}
+	}
+	loadDir("card/", filepath.Join("..", "..", "testdata", "snapshots"))
+	loadDir("disc/", filepath.Join("..", "..", "testdata", "stocky-discovery"))
+	return out
+}
+
+func TestLayoutInvariantsAllFixturesThemesSizes(t *testing.T) {
+	snaps := loadAllFixtureSnapshots(t)
+	if len(snaps) < 21 {
+		t.Fatalf("expected >= 21 fixtures (10 card + 11 discovery), got %d", len(snaps))
+	}
+	sizes := []struct {
+		name string
+		w, h int
+	}{
+		{"og", 1200, 630},
+		{"hd", 1920, 1080},
+		{"square", 1080, 1080},
+		{"4k", 3840, 2160},
+		{"wide", 1500, 500},
+	}
+
+	for sname, snap := range snaps {
+		for _, th := range ThemeNames() {
+			for _, sz := range sizes {
+				scale := 2
+				if sz.name == "4k" {
+					scale = 1
+				}
+				lay, err := ComputeLayout(snap, Options{
+					Width:   sz.w,
+					Height:  sz.h,
+					Scale:   scale,
+					Theme:   th,
+					Accent:  "auto",
+					Footer:  "linux-machine.com",
+					Version: "0.1.0",
+				})
+				if err != nil {
+					t.Fatalf("%s/%s/%s ComputeLayout: %v", sname, th, sz.name, err)
+				}
+
+				// Every top-level region must be inside [Margin, W-Margin] x [Margin, H-Margin].
+				checkBounds := func(label string, r Rect) {
+					const eps = 1.0
+					if r.X < lay.Margin-eps || r.Y < lay.Margin-eps ||
+						r.Right() > float64(sz.w)-lay.Margin+eps ||
+						r.Bottom() > float64(sz.h)-lay.Margin+eps {
+						t.Errorf("%s/%s/%s: %s out of canvas bounds: %+v (margin=%.1f canvas=%dx%d)",
+							sname, th, sz.name, label, r, lay.Margin, sz.w, sz.h)
+					}
+					if r.W <= 0 || r.H <= 0 {
+						t.Errorf("%s/%s/%s: %s has non-positive size %+v", sname, th, sz.name, label, r)
+					}
+				}
+
+				type namedBox struct {
+					name string
+					r    Rect
+				}
+				boxes := []namedBox{
+					{"emblem", lay.EmblemBox},
+					{"header", lay.HeaderBox},
+					{"spec_panel", lay.SpecPanelBox},
+					{"footer", lay.FooterBox},
+				}
+				for _, ch := range lay.Chips {
+					boxes = append(boxes, namedBox{"chip:" + ch.Label, ch.Rect})
+				}
+				for _, m := range lay.Meters {
+					boxes = append(boxes, namedBox{"meter:" + m.Name, m.Rect})
+				}
+				for _, b := range boxes {
+					checkBounds(b.name, b.r)
+				}
+				// Pairwise non-overlap of top-level boxes.
+				for i := 0; i < len(boxes); i++ {
+					for j := i + 1; j < len(boxes); j++ {
+						if boxes[i].r.Overlaps(boxes[j].r) {
+							t.Errorf("%s/%s/%s: overlap between %s (%+v) and %s (%+v)",
+								sname, th, sz.name, boxes[i].name, boxes[i].r, boxes[j].name, boxes[j].r)
+						}
+					}
+				}
+				// Spec items inside SpecPanelBox and mutually non-overlapping.
+				for i, sp := range lay.Specs {
+					if sp.Rect.X < lay.SpecPanelBox.X-0.5 || sp.Rect.Right() > lay.SpecPanelBox.Right()+0.5 ||
+						sp.Rect.Y < lay.SpecPanelBox.Y-0.5 || sp.Rect.Bottom() > lay.SpecPanelBox.Bottom()+0.5 {
+						t.Errorf("%s/%s/%s: spec %s outside panel: %+v vs %+v",
+							sname, th, sz.name, sp.Key, sp.Rect, lay.SpecPanelBox)
+					}
+					if sp.MeasuredVW > sp.MaxValW+1.0 {
+						t.Errorf("%s/%s/%s: spec %s text width %.1f > box %.1f (%q)",
+							sname, th, sz.name, sp.Key, sp.MeasuredVW, sp.MaxValW, sp.Value)
+					}
+					for j := i + 1; j < len(lay.Specs); j++ {
+						if sp.Rect.Overlaps(lay.Specs[j].Rect) {
+							t.Errorf("%s/%s/%s: spec overlap %s vs %s", sname, th, sz.name, sp.Key, lay.Specs[j].Key)
+						}
+					}
+				}
+				// Title, subtitle, and chip text widths inside boxes.
+				if lay.TitleMeasW > lay.TitleMaxW+1.0 {
+					t.Errorf("%s/%s/%s: title overflow %.1f > %.1f", sname, th, sz.name, lay.TitleMeasW, lay.TitleMaxW)
+				}
+				if lay.SubtitleMeasW > lay.SubtitleMaxW+1.0 {
+					t.Errorf("%s/%s/%s: subtitle overflow %.1f > %.1f", sname, th, sz.name, lay.SubtitleMeasW, lay.SubtitleMaxW)
+				}
+				for _, ch := range lay.Chips {
+					if ch.MeasW > ch.MaxTextW+1.0 {
+						t.Errorf("%s/%s/%s: chip %s overflow %.1f > %.1f", sname, th, sz.name, ch.Label, ch.MeasW, ch.MaxTextW)
+					}
+				}
+				// Privacy check on all drawn strings.
+				for _, s := range lay.DrawnStrings {
+					if err := privacy.ValidateString("drawn", s); err != nil {
+						t.Errorf("%s/%s/%s: drawn string %q failed privacy: %v", sname, th, sz.name, s, err)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestDeterminism(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "snapshots", "pi5.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := snapshot.Parse(raw, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{Width: 1200, Height: 630, Scale: 1, Theme: "midnight", Accent: "auto", Version: "0.1.0"}
+	img1, _, err := Card(snap, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b1, err := EncodePNG(img1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img2, _, err := Card(snap, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b2, err := EncodePNG(img2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(b1, b2) {
+		t.Fatalf("non-deterministic PNG output (%d vs %d bytes)", len(b1), len(b2))
+	}
+}
+
+func TestGoldenCards(t *testing.T) {
+	goldenDir := filepath.Join("..", "..", "testdata", "golden")
+	cases := []struct {
+		name  string
+		snap  string
+		theme string
+		size  string
+	}{
+		{"pi5-midnight-og", "pi5.json", "midnight", "og"},
+		{"laptop-paper-og", "laptop.json", "paper", "og"},
+		{"desktop-ember-og", "desktop.json", "ember", "og"},
+		{"nas-glacier-og", "nas.json", "glacier", "og"},
+		{"macbook-midnight-square", "macbook.json", "midnight", "square"},
+		{"vps-paper-wide", "vps.json", "paper", "wide"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "snapshots", tc.snap))
+			if err != nil {
+				t.Fatal(err)
+			}
+			snap, err := snapshot.Parse(raw, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, h, err := ParseSize(tc.size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			img, _, err := Card(snap, Options{
+				Width:   w,
+				Height:  h,
+				Scale:   1,
+				Theme:   tc.theme,
+				Accent:  "auto",
+				Version: "0.1.0",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := EncodePNG(img)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gpath := filepath.Join(goldenDir, tc.name+".png")
+			if *updateGolden {
+				if err := os.MkdirAll(goldenDir, 0o750); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(gpath, got, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(gpath)
+			if err != nil {
+				t.Fatalf("golden %s missing (run with -update): %v", gpath, err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Errorf("golden mismatch for %s (got %d bytes, want %d bytes)", tc.name, len(got), len(want))
+			}
+		})
+	}
+}
