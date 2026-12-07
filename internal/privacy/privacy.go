@@ -53,20 +53,6 @@ func Clean(s string) string {
 	return out
 }
 
-// CleanSlice cleans every string in xs, dropping entries that become empty.
-func CleanSlice(xs []string) []string {
-	if len(xs) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(xs))
-	for _, x := range xs {
-		if c := Clean(x); c != "" {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
 // ValidateString fails closed if val contains any disallowed privacy pattern
 // or raw control characters.
 func ValidateString(field, val string) error {

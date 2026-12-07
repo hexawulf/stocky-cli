@@ -22,7 +22,7 @@ import (
 )
 
 // Stamped from cmd/stocky/main.go via Makefile -ldflags "-X main.version=...".
-var version = "1.1.0"
+var version = "1.2.0"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -89,17 +89,13 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	if os.Getenv("GOMEMLIMIT") == "" {
-		debug.SetMemoryLimit(96 << 20)
-	}
-	st, err := share.OpenStore(share.StoreConfig{
+	st, code := openShareStore(share.StoreConfig{
 		DataDir:  dataDir,
 		MinFree:  minFree,
 		MaxStore: maxStore,
-	})
-	if err != nil {
-		fmt.Fprintf(stderr, "open store: %v\n", err)
-		return 1
+	}, stderr)
+	if code != 0 {
+		return code
 	}
 
 	ln, err := net.Listen("tcp", listen)
@@ -187,13 +183,9 @@ func runAdmin(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	if os.Getenv("GOMEMLIMIT") == "" {
-		debug.SetMemoryLimit(96 << 20)
-	}
-	st, err := share.OpenStore(share.StoreConfig{DataDir: dataDir})
-	if err != nil {
-		fmt.Fprintf(stderr, "open store: %v\n", err)
-		return 1
+	st, code := openShareStore(share.StoreConfig{DataDir: dataDir}, stderr)
+	if code != 0 {
+		return code
 	}
 
 	switch sub {
@@ -264,6 +256,18 @@ func extractAdminSubcommand(args []string) (sub string, rest []string, err error
 		return a, append(before, args[i+1:]...), nil
 	}
 	return "", nil, errors.New("missing admin subcommand (ls, rm, stats)")
+}
+
+func openShareStore(cfg share.StoreConfig, stderr io.Writer) (*share.Store, int) {
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(96 << 20)
+	}
+	st, err := share.OpenStore(cfg)
+	if err != nil {
+		fmt.Fprintf(stderr, "open store: %v\n", err)
+		return nil, 1
+	}
+	return st, 0
 }
 
 func envOr(key, fallback string) string {

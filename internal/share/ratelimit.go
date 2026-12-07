@@ -128,13 +128,6 @@ func (l *Limiter) AllowDelete(ip string) (bool, time.Duration) {
 	return b.take(now)
 }
 
-// Cleanup evicts idle IP buckets immediately and returns the count evicted.
-func (l *Limiter) Cleanup() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.cleanupLocked(l.nowFn())
-}
-
 func (l *Limiter) maybeCleanupLocked(now time.Time) {
 	if now.Sub(l.lastCleanup) < 10*time.Minute && len(l.createIP)+len(l.deleteIP) < 2048 {
 		return
@@ -144,16 +137,12 @@ func (l *Limiter) maybeCleanupLocked(now time.Time) {
 
 func (l *Limiter) cleanupLocked(now time.Time) int {
 	evicted := 0
-	for k, b := range l.createIP {
-		if now.Sub(b.last) >= idleEvictAge {
-			delete(l.createIP, k)
-			evicted++
-		}
-	}
-	for k, b := range l.deleteIP {
-		if now.Sub(b.last) >= idleEvictAge {
-			delete(l.deleteIP, k)
-			evicted++
+	for _, m := range [2]map[string]*tokenBucket{l.createIP, l.deleteIP} {
+		for k, b := range m {
+			if now.Sub(b.last) >= idleEvictAge {
+				delete(m, k)
+				evicted++
+			}
 		}
 	}
 	l.lastCleanup = now

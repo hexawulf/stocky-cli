@@ -168,23 +168,22 @@ func (s *Store) Save(meta CardMeta, pngBytes, htmlBytes []byte) error {
 	}
 	_ = claim.Close()
 
-	rollback := func() {
-		_ = os.Remove(pngPath)
-		_ = os.Remove(htmlPath)
-		_ = os.Remove(metaPath)
+	writes := []struct {
+		dir, path, label string
+		data             []byte
+		perm             os.FileMode
+	}{
+		{s.cDir, pngPath, "png", pngBytes, 0o644},
+		{s.cDir, htmlPath, "html", htmlBytes, 0o644},
+		{s.metaDir, metaPath, "meta", metaRaw, 0o600},
 	}
-
-	if err := writeAtomicSync(s.cDir, pngPath, pngBytes, 0o644); err != nil {
-		rollback()
-		return fmt.Errorf("write card png: %w", err)
-	}
-	if err := writeAtomicSync(s.cDir, htmlPath, htmlBytes, 0o644); err != nil {
-		rollback()
-		return fmt.Errorf("write card html: %w", err)
-	}
-	if err := writeAtomicSync(s.metaDir, metaPath, metaRaw, 0o600); err != nil {
-		rollback()
-		return fmt.Errorf("write card meta: %w", err)
+	for _, w := range writes {
+		if err := writeAtomicSync(w.dir, w.path, w.data, w.perm); err != nil {
+			for _, p := range [3]string{pngPath, htmlPath, metaPath} {
+				_ = os.Remove(p)
+			}
+			return fmt.Errorf("write card %s: %w", w.label, err)
+		}
 	}
 
 	s.mu.Lock()

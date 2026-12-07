@@ -9,6 +9,27 @@ GitHub Release notes.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-07
+
+Removes the built-in OS logomarks added in 1.1.0, cleans up the codebase below 1.0.0 size, speeds up card rendering by over 40%, and adds a subtle interactive share hint.
+
+### Removed
+- **Built-in OS logomarks:** Removed `internal/render/logos`, `assets/logos`, `scripts/build-logos.{sh,py}`, `NOTICE`, and the share-page logo credit/trademark footer. Under a fail-closed trademark and artwork licence review, only 4 of 20 operating system owners (`debian`, `gentoo`, `nixos`, and `linux` / Tux) allow third-party redistribution and display, so most machines never showed a logo. Every OS now renders the original `v1.0.0` typographic text emblem tile (`--logo FILE` remains available for local user-supplied images). Release archives return to the `v1.0.0` layout (`README.md`, `LICENSE`, font licences; `stocky-share`: `LICENSE`, `docs/SELF-HOSTING.md`). `docs/LOGOS.md` stays as a short archival attribution note for `v1.1.0` releases and share pages.
+
+### Performance
+- **Faster card rendering (measured on Raspberry Pi 5, `og` 1200×630 @2x, `n = 20` interleaved vs `v1.0.0`):**
+  - `pi5.json`: `337.3 ms` → `184.6 ms` (`−45.3%`)
+  - `vps.json`: `333.2 ms` → `178.6 ms` (`−46.4%`)
+  - `long.json`: `323.2 ms` → `189.8 ms` (`−41.3%`)
+- **Draw stage (`BenchmarkDrawOG2x`, `count = 10` on Raspberry Pi 5):** `170.9 ms/op` → `23.4 ms/op` (`−86%`), `58.1 MB/op` → `13.0 MB/op`, and `1,713,776 allocs/op` → `327 allocs/op` (`−99.98%`) via alpha-mask gradient compositing, 9-slice corner-only rounded-rectangle rasterization, and packed 1D contour tables in `fillBackground`, while keeping all six `v1.0.0` golden cards passing unchanged.
+
+### Changed
+- **Anti-aliased edges:** cards keep the `v1.0.0` design, but the faster rounded-rectangle path rounds anti-aliased edge pixels slightly differently: up to 3 of 255 colour levels on about 0.01 % of pixels (the edges of panels and the emblem tile). This is not visible. A new golden card (`og` at the default scale 2) pins the 1.2.0 output.
+- **Windows virtualisation detection** now uses the same DMI rules as Linux: a VM whose manufacturer or product name contains "Virtual Machine" or "Hyper-V" shows as `hyperv` (before, the manufacturer also had to be Microsoft Corporation), and Xen guests show as `xen` (before, empty).
+
+### Added
+- **Interactive share hint:** After a plain PNG render writes a file on an interactive terminal (`stderr` is a TTY), `stocky` prints `Share it: stocky share --copy (asks before uploading)` to `stderr`. Omitted on non-TTY `stderr`, under `-q`, and with `--json`, `--text`, `-o -`, `--share`, or `stocky share`.
+
 ## [1.1.0] - 2026-12-07
 
 Official operating system logomarks in the card's left emblem tile for every brand cleared by a fail-closed trademark and artwork licence audit, plus reproducible landing-page gallery generation.

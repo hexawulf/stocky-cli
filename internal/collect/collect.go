@@ -143,13 +143,51 @@ func normalizeArch(arch string) string {
 }
 
 func isPlaceholderModel(s string) bool {
-	low := strings.ToLower(strings.TrimSpace(s))
-	switch low {
+	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "", "default string", "to be filled by o.e.m.", "not specified",
 		"system product name", "system manufacturer", "none", "unknown",
 		"standard pc (i440fx + piix, 1996)", "standard pc (q35 + ich9, 2009)":
 		return true
 	default:
 		return false
+	}
+}
+
+func assembleModel(vendor, prod, board string) (model, cleanVendor, cleanBoard string) {
+	if isPlaceholderModel(vendor) {
+		vendor = ""
+	}
+	if isPlaceholderModel(prod) {
+		prod = ""
+	}
+	if isPlaceholderModel(board) {
+		board = ""
+	}
+	switch {
+	case prod != "" && vendor != "" && !strings.HasPrefix(strings.ToLower(prod), strings.ToLower(vendor)):
+		model = vendor + " " + prod
+	case prod != "":
+		model = prod
+	case board != "":
+		model = board
+	}
+	return model, vendor, board
+}
+
+func matchVirtDMI(raw string) string {
+	s := strings.ToLower(raw)
+	switch {
+	case strings.Contains(s, "kvm"), strings.Contains(s, "qemu"):
+		return "kvm"
+	case strings.Contains(s, "vmware"):
+		return "vmware"
+	case strings.Contains(s, "virtualbox"):
+		return "virtualbox"
+	case strings.Contains(s, "hyper-v"), strings.Contains(s, "virtual machine"):
+		return "hyperv"
+	case strings.Contains(s, "xen"):
+		return "xen"
+	default:
+		return ""
 	}
 }

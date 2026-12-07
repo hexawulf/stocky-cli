@@ -52,109 +52,70 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 	snap.Vendor = vendor
 	snap.Board = board
 
-	var (
-		osInfo  *snapshot.OSInfo
-		virt    string
-		uptime  int64
-		cpuInfo *snapshot.CPUInfo
-		gpus    []snapshot.GPUInfo
-		memInfo *snapshot.MemoryInfo
-		disk    *snapshot.DiskInfo
-		disps   []snapshot.DisplayInfo
-		desktop *snapshot.DesktopInfo
-		term    string
-		shell   string
-		initSys string
-		pkgs    []snapshot.PackageCount
-		tempC   *float64
-		batt    *snapshot.BatteryInfo
-		loadAvg []float64
-	)
-
 	tasks := []task{
 		{"os", func(_ context.Context) bool {
-			osInfo = readOSLinux(fsys, syno, isSyno)
-			return osInfo != nil
+			snap.OS = readOSLinux(fsys, syno, isSyno)
+			return snap.OS != nil
 		}},
 		{"virtualization", func(_ context.Context) bool {
-			virt = detectVirtLinux(fsys)
-			return virt != ""
+			snap.VirtualType = detectVirtLinux(fsys)
+			return snap.VirtualType != ""
 		}},
 		{"uptime", func(_ context.Context) bool {
-			uptime = readUptimeLinux(fsys)
-			return uptime > 0
+			snap.UptimeSeconds = readUptimeLinux(fsys)
+			return snap.UptimeSeconds > 0
 		}},
 		{"cpu", func(_ context.Context) bool {
-			cpuInfo = readCPULinux(fsys, model)
-			return cpuInfo != nil
+			snap.CPUSummary = readCPULinux(fsys, model)
+			return snap.CPUSummary != nil
 		}},
 		{"gpu", func(cctx context.Context) bool {
-			gpus = collectGPUsLinux(cctx, fsys, opts, model)
-			return len(gpus) > 0
+			snap.GPUs = collectGPUsLinux(cctx, fsys, opts, model)
+			return len(snap.GPUs) > 0
 		}},
 		{"memory", func(_ context.Context) bool {
-			memInfo = readMemLinux(fsys)
-			return memInfo != nil
+			snap.MemorySummary = readMemLinux(fsys)
+			return snap.MemorySummary != nil
 		}},
 		{"disk", func(_ context.Context) bool {
-			disk = readDiskLinux(fsys, opts, isSyno)
-			return disk != nil
+			snap.Disk = readDiskLinux(fsys, opts, isSyno)
+			return snap.Disk != nil
 		}},
 		{"display", func(_ context.Context) bool {
-			disps = readDisplaysLinux(fsys)
-			return len(disps) > 0
+			snap.Displays = readDisplaysLinux(fsys)
+			return len(snap.Displays) > 0
 		}},
 		{"session", func(_ context.Context) bool {
-			desktop = collectDesktopEnv(opts)
-			shell = collectShellEnv(opts)
-			term = collectTerminalEnv(opts)
-			if term == "" && opts.RootFS == nil {
-				term = detectParentTerminalLinux(fsys)
+			snap.Desktop = collectDesktopEnv(opts)
+			snap.Shell = collectShellEnv(opts)
+			snap.Terminal = collectTerminalEnv(opts)
+			if snap.Terminal == "" && opts.RootFS == nil {
+				snap.Terminal = detectParentTerminalLinux(fsys)
 			}
-			return desktop != nil || shell != "" || term != ""
+			return snap.Desktop != nil || snap.Shell != "" || snap.Terminal != ""
 		}},
 		{"init", func(_ context.Context) bool {
-			initSys = readInitLinux(fsys)
-			return initSys != ""
+			snap.Init = readInitLinux(fsys)
+			return snap.Init != ""
 		}},
 		{"packages", func(cctx context.Context) bool {
-			pkgs = collectPackagesLinux(cctx, fsys, opts)
-			return len(pkgs) > 0
+			snap.Packages = collectPackagesLinux(cctx, fsys, opts)
+			return len(snap.Packages) > 0
 		}},
 		{"temperature", func(_ context.Context) bool {
-			tempC = readTempLinux(fsys)
-			return tempC != nil
+			snap.TemperatureC = readTempLinux(fsys)
+			return snap.TemperatureC != nil
 		}},
 		{"battery", func(_ context.Context) bool {
-			batt = readBatteryLinux(fsys)
-			return batt != nil
+			snap.Battery = readBatteryLinux(fsys)
+			return snap.Battery != nil
 		}},
 		{"load", func(_ context.Context) bool {
-			loadAvg = readLoadLinux(fsys)
-			return len(loadAvg) > 0
+			snap.Load = readLoadLinux(fsys)
+			return len(snap.Load) > 0
 		}},
 	}
-
-	timings := runConcurrent(ctx, opts.PerCollectorTimeout, tasks)
-
-	snap.OS = osInfo
-	snap.VirtualType = virt
-	snap.UptimeSeconds = uptime
-	snap.CPUSummary = cpuInfo
-	snap.GPUs = gpus
-	snap.MemorySummary = memInfo
-	snap.Disk = disk
-	snap.Displays = disps
-	snap.Desktop = desktop
-	snap.Terminal = term
-	snap.Shell = shell
-	snap.Init = initSys
-	snap.Packages = pkgs
-	snap.TemperatureC = tempC
-	snap.Battery = batt
-	snap.Load = loadAvg
-
-	return timings
+	return runConcurrent(ctx, opts.PerCollectorTimeout, tasks)
 }
 
 func readMachineLinux(fsys fs.FS, syno synoInfo, isSyno bool) (model, vendor, board string) {
@@ -162,38 +123,16 @@ func readMachineLinux(fsys fs.FS, syno synoInfo, isSyno bool) (model, vendor, bo
 		return syno.model, "Synology", ""
 	}
 	if dt := readFSTrimmed(fsys, "proc/device-tree/model"); dt != "" {
-		model = dt
 		if pi, ok := detectPiProfile(dt); ok {
-			vendor = "Raspberry Pi Ltd"
-			board = pi.soc
+			return dt, "Raspberry Pi Ltd", pi.soc
 		}
-		return model, vendor, board
+		return dt, "", ""
 	}
-	sysVendor := readFSTrimmed(fsys, "sys/class/dmi/id/sys_vendor")
-	prodName := readFSTrimmed(fsys, "sys/class/dmi/id/product_name")
-	boardName := readFSTrimmed(fsys, "sys/class/dmi/id/board_name")
-
-	if isPlaceholderModel(sysVendor) {
-		sysVendor = ""
-	}
-	if isPlaceholderModel(prodName) {
-		prodName = ""
-	}
-	if isPlaceholderModel(boardName) {
-		boardName = ""
-	}
-
-	vendor = sysVendor
-	board = boardName
-	switch {
-	case prodName != "" && sysVendor != "" && !strings.HasPrefix(strings.ToLower(prodName), strings.ToLower(sysVendor)):
-		model = sysVendor + " " + prodName
-	case prodName != "":
-		model = prodName
-	case boardName != "":
-		model = boardName
-	}
-	return model, vendor, board
+	return assembleModel(
+		readFSTrimmed(fsys, "sys/class/dmi/id/sys_vendor"),
+		readFSTrimmed(fsys, "sys/class/dmi/id/product_name"),
+		readFSTrimmed(fsys, "sys/class/dmi/id/board_name"),
+	)
 }
 
 func readOSLinux(fsys fs.FS, syno synoInfo, isSyno bool) *snapshot.OSInfo {
@@ -256,23 +195,10 @@ func detectVirtLinux(fsys fs.FS) string {
 			return "container (kubernetes)"
 		}
 	}
-	dmi := strings.ToLower(readFSTrimmed(fsys, "sys/class/dmi/id/product_name") + " " + readFSTrimmed(fsys, "sys/class/dmi/id/sys_vendor"))
-	switch {
-	case strings.Contains(dmi, "kvm"), strings.Contains(dmi, "qemu"):
-		return "kvm"
-	case strings.Contains(dmi, "vmware"):
-		return "vmware"
-	case strings.Contains(dmi, "virtualbox"):
-		return "virtualbox"
-	case strings.Contains(dmi, "hyper-v"), strings.Contains(dmi, "virtual machine"):
-		return "hyperv"
-	case strings.Contains(dmi, "xen"):
-		return "xen"
+	if v := matchVirtDMI(readFSTrimmed(fsys, "sys/class/dmi/id/product_name") + " " + readFSTrimmed(fsys, "sys/class/dmi/id/sys_vendor")); v != "" {
+		return v
 	}
-	if hv := strings.ToLower(readFSTrimmed(fsys, "sys/hypervisor/type")); hv != "" {
-		return hv
-	}
-	return ""
+	return strings.ToLower(readFSTrimmed(fsys, "sys/hypervisor/type"))
 }
 
 func readUptimeLinux(fsys fs.FS) int64 {

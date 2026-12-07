@@ -44,16 +44,7 @@ func FormatText(snap *snapshot.Snapshot, opts Options, colorize bool) string {
 		return "\x1b[2m" + s + "\x1b[0m"
 	}
 
-	title := strings.TrimSpace(opts.Title)
-	if title == "" {
-		title = snap.Model
-	}
-	if title == "" && snap.OS != nil {
-		title = snap.OS.Pretty
-	}
-	if title == "" {
-		title = "Linux Machine"
-	}
+	title := resolveCardTitle(snap, opts.Title)
 
 	head := bold(title)
 	if snap.Hostname != "" {
@@ -152,24 +143,13 @@ func FormatThemeList(colorize bool) string {
 	for _, name := range ThemeNames() {
 		th := themes[name]
 		if colorize {
-			sw := func(c [3]uint8) string {
-				return fmt.Sprintf("\x1b[48;2;%d;%d;%dm  \x1b[0m", c[0], c[1], c[2])
-			}
-			fmt.Fprintf(&b, "%-10s %s%s%s  %s\n",
-				name,
-				sw([3]uint8{th.Bg.R, th.Bg.G, th.Bg.B}),
-				sw([3]uint8{th.Surface.R, th.Surface.G, th.Surface.B}),
-				sw([3]uint8{th.DefaultAccent.R, th.DefaultAccent.G, th.DefaultAccent.B}),
-				th.Description,
-			)
+			fmt.Fprintf(&b, "%-10s \x1b[48;2;%d;%d;%dm  \x1b[0m\x1b[48;2;%d;%d;%dm  \x1b[0m\x1b[48;2;%d;%d;%dm  \x1b[0m  %s\n",
+				name, th.Bg.R, th.Bg.G, th.Bg.B, th.Surface.R, th.Surface.G, th.Surface.B,
+				th.DefaultAccent.R, th.DefaultAccent.G, th.DefaultAccent.B, th.Description)
 		} else {
 			fmt.Fprintf(&b, "%-10s #%02x%02x%02x #%02x%02x%02x #%02x%02x%02x  %s\n",
-				name,
-				th.Bg.R, th.Bg.G, th.Bg.B,
-				th.Surface.R, th.Surface.G, th.Surface.B,
-				th.DefaultAccent.R, th.DefaultAccent.G, th.DefaultAccent.B,
-				th.Description,
-			)
+				name, th.Bg.R, th.Bg.G, th.Bg.B, th.Surface.R, th.Surface.G, th.Surface.B,
+				th.DefaultAccent.R, th.DefaultAccent.G, th.DefaultAccent.B, th.Description)
 		}
 	}
 	return b.String()

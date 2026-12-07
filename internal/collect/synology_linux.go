@@ -26,7 +26,7 @@ func detectSynology(fsys fs.FS) (synoInfo, bool) {
 	}
 
 	var info synoInfo
-	for _, line := range strings.Split(verRaw, "\n") {
+	for _, line := range strings.Split(verRaw+"\n"+confRaw, "\n") {
 		k, v, ok := parseKV(line)
 		if !ok {
 			continue
@@ -36,22 +36,13 @@ func detectSynology(fsys fs.FS) (synoInfo, bool) {
 			info.version = v
 		case "buildnumber":
 			info.build = v
-		}
-	}
-	for _, line := range strings.Split(confRaw, "\n") {
-		k, v, ok := parseKV(line)
-		if !ok {
-			continue
-		}
-		switch k {
 		case "upnpmodelname":
 			if v != "" {
 				info.model = v
 			}
 		case "unique":
 			if info.model == "" && strings.HasPrefix(v, "synology_") {
-				parts := strings.Split(v, "_")
-				if len(parts) >= 3 {
+				if parts := strings.Split(v, "_"); len(parts) >= 3 {
 					info.model = "Synology DS" + parts[len(parts)-1]
 				}
 			}

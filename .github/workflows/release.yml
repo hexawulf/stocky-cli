@@ -99,7 +99,7 @@ jobs:
           ver="$(sed -n 's/^var version = "\([^"]*\)"/\1/p' cmd/stocky/main.go)"
           [ "$tag" = "$ver" ] || { echo "tag ${GITHUB_REF_NAME} != version $ver"; exit 1; }
           make dist
-      - name: Package archives with README, LICENSE, NOTICE, LOGOS.md and font/logo licences
+      - name: Package archives with README, LICENSE and font OFL licences
         run: |
           set -euo pipefail
           ver="${GITHUB_REF_NAME#v}"
@@ -107,32 +107,29 @@ jobs:
           for bin in dist/stocky-linux-* dist/stocky-darwin-*; do
             target="$(basename "$bin" | sed 's/^stocky-//')"
             dir="staging/stocky-${ver}-${target}"
-            mkdir -p "$dir/fonts" "$dir/logos-licenses"
+            mkdir -p "$dir/fonts"
             cp "$bin" "$dir/stocky"
             chmod 0755 "$dir/stocky"
-            cp README.md LICENSE NOTICE docs/LOGOS.md "$dir/"
+            cp README.md LICENSE "$dir/"
             cp internal/render/fonts/OFL.txt internal/render/fonts/OFL-Inter.txt internal/render/fonts/SOURCES.md "$dir/fonts/"
-            cp assets/logos/LICENSES/*.txt "$dir/logos-licenses/"
             tar -C staging -czf "release/stocky-${ver}-${target}.tar.gz" "stocky-${ver}-${target}"
           done
           for bin in dist/stocky-windows-*.exe; do
             target="$(basename "$bin" .exe | sed 's/^stocky-//')"
             dir="staging/stocky-${ver}-${target}"
-            mkdir -p "$dir/fonts" "$dir/logos-licenses"
+            mkdir -p "$dir/fonts"
             cp "$bin" "$dir/stocky.exe"
-            cp README.md LICENSE NOTICE docs/LOGOS.md "$dir/"
+            cp README.md LICENSE "$dir/"
             cp internal/render/fonts/OFL.txt internal/render/fonts/OFL-Inter.txt internal/render/fonts/SOURCES.md "$dir/fonts/"
-            cp assets/logos/LICENSES/*.txt "$dir/logos-licenses/"
             (cd staging && zip -rq "../release/stocky-${ver}-${target}.zip" "stocky-${ver}-${target}")
           done
           for bin in dist/stocky-share-linux-amd64 dist/stocky-share-linux-arm64; do
             target="$(basename "$bin" | sed 's/^stocky-share-//')"
             dir="staging/stocky-share-${ver}-${target}"
-            mkdir -p "$dir/logos-licenses"
+            mkdir -p "$dir"
             cp "$bin" "$dir/stocky-share"
             chmod 0755 "$dir/stocky-share"
-            cp LICENSE NOTICE docs/LOGOS.md docs/SELF-HOSTING.md "$dir/"
-            cp assets/logos/LICENSES/*.txt "$dir/logos-licenses/"
+            cp LICENSE docs/SELF-HOSTING.md "$dir/"
             tar -C staging -czf "release/stocky-share-${ver}-${target}.tar.gz" "stocky-share-${ver}-${target}"
           done
       - name: Generate one CycloneDX SBOM per archive

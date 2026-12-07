@@ -86,15 +86,19 @@ func TestReleaseContract(t *testing.T) {
 	must("E2E with STOCKY_SHARE_BIN", gate, `STOCKY_SHARE_BIN=.*stocky-share-linux-amd64`)
 	must("stocky-share version check", gate, `stocky-share-linux-amd64 version`)
 
-	// Publish checks in release.yml.
+	// Publish checks in release.yml (v1.0.0 archive layout; no NOTICE or LOGOS.md).
 	must("rebuild in publish", pub, `make dist`)
 	must("stocky-share archive packaging", pub, `stocky-share-\$\{ver\}-\$\{target\}\.tar\.gz`)
-	must("stocky-share SELF-HOSTING doc", pub, `docs/SELF-HOSTING\.md`)
-	must("stocky archive NOTICE and LOGOS.md", pub, `cp README\.md LICENSE NOTICE docs/LOGOS\.md`)
-	must("stocky-share archive NOTICE and LOGOS.md", pub, `cp LICENSE NOTICE docs/LOGOS\.md docs/SELF-HOSTING\.md`)
-	must("logo artwork licences packaged", pub, `assets/logos/LICENSES/\*\.txt`)
-	if strings.Count(pub, "docs/LOGOS.md") < 3 || strings.Count(pub, "NOTICE") < 3 {
-		t.Error("release.yml publish must ship NOTICE and docs/LOGOS.md in unix, windows, and stocky-share archives")
+	must("stocky archive README and LICENSE", pub, `cp README\.md LICENSE "\$dir/"`)
+	must("stocky archive font licences", pub, `cp internal/render/fonts/OFL\.txt internal/render/fonts/OFL-Inter\.txt internal/render/fonts/SOURCES\.md "\$dir/fonts/"`)
+	must("stocky-share archive LICENSE and SELF-HOSTING doc", pub, `cp LICENSE docs/SELF-HOSTING\.md "\$dir/"`)
+	if strings.Count(pub, `cp README.md LICENSE "$dir/"`) != 2 {
+		t.Error("release.yml publish must ship README.md and LICENSE in both unix and windows stocky archives")
+	}
+	for _, forbidden := range []string{"NOTICE", "LOGOS.md", "logos-licenses", "assets/logos"} {
+		if strings.Contains(pub, forbidden) {
+			t.Errorf("release.yml publish must not package %q", forbidden)
+		}
 	}
 	must("syft pinned", pub, `anchore/syft/cmd/syft@v[0-9.]+`)
 	must("cyclonedx output", pub, `cyclonedx-json=`)

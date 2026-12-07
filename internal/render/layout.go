@@ -7,7 +7,6 @@ import (
 	"math"
 	"strings"
 
-	"github.com/hexawulf/stocky-cli/internal/render/logos"
 	"github.com/hexawulf/stocky-cli/internal/snapshot"
 )
 
@@ -43,12 +42,6 @@ func (r Rect) Right() float64 { return r.X + r.W }
 
 // Bottom returns Y + H.
 func (r Rect) Bottom() float64 { return r.Y + r.H }
-
-// Overlaps reports whether two rectangles overlap strictly in area.
-func (r Rect) Overlaps(o Rect) bool {
-	const eps = 0.01
-	return r.X+eps < o.Right() && o.X+eps < r.Right() && r.Y+eps < o.Bottom() && o.Y+eps < r.Bottom()
-}
 
 // SpecItem is one key/value cell in the spec grid.
 type SpecItem struct {
@@ -90,20 +83,17 @@ type ChipItem struct {
 
 // Layout holds all pure-geometry computed boxes for a card.
 type Layout struct {
-	Width            int
-	Height           int
-	Scale            int
-	Zoom             float64
-	Margin           float64
-	Theme            Theme
-	Accent           color.RGBA
-	AccentText       color.RGBA
-	OnAccent         color.RGBA
-	Seed             string
-	Logo             image.Image
-	BuiltInLogo      image.Image
-	BuiltInLogoBadge string
-	BuiltInLogoID    string
+	Width      int
+	Height     int
+	Scale      int
+	Zoom       float64
+	Margin     float64
+	Theme      Theme
+	Accent     color.RGBA
+	AccentText color.RGBA
+	OnAccent   color.RGBA
+	Seed       string
+	Logo       image.Image
 
 	// Named regions (all mutually non-overlapping and inside [Margin, W-Margin]).
 	EmblemBox    Rect
@@ -255,18 +245,8 @@ func ComputeLayout(snap *snapshot.Snapshot, opts Options) (*Layout, error) {
 	lay.FooterRight = snap.CollectedAt
 	lay.FooterSz = 11.5 * zoom
 
-	// Emblem copy & optional built-in official OS logomark (never via idLike).
-	if opts.Logo == nil {
-		if img, meta, ok := resolveBuiltInLogo(snap); ok {
-			lay.BuiltInLogo = img
-			lay.BuiltInLogoBadge = meta.Badge
-			lay.BuiltInLogoID = meta.ID
-			lay.EmblemSub = buildLogoPillText(snap, meta)
-		}
-	}
-	if lay.BuiltInLogo == nil {
-		lay.EmblemWord, lay.EmblemSub = buildEmblemText(snap)
-	}
+	// Emblem copy.
+	lay.EmblemWord, lay.EmblemSub = buildEmblemText(snap)
 	lay.EmblemArch = strings.ToUpper(snap.Platform)
 
 	// Header copy.
@@ -274,16 +254,7 @@ func ComputeLayout(snap *snapshot.Snapshot, opts Options) (*Layout, error) {
 	if snap.Hostname != "" {
 		eyebrow = "HOST · " + snap.Hostname
 	}
-	title := strings.TrimSpace(opts.Title)
-	if title == "" {
-		title = snap.Model
-	}
-	if title == "" && snap.OS != nil {
-		title = snap.OS.Pretty
-	}
-	if title == "" {
-		title = "Linux Machine"
-	}
+	title := resolveCardTitle(snap, opts.Title)
 	sub := buildSubtitle(snap)
 
 	contentTop := margin
@@ -339,75 +310,31 @@ func layoutLandscape(
 		emblemH = contentH - chipsTotalH
 	}
 	lay.EmblemBox = Rect{X: lay.Margin, Y: top, W: leftW, H: emblemH}
-	lay.EmblemWordSz = 30 * lay.Zoom
-	lay.EmblemSubSz = 13.5 * lay.Zoom
-	lay.EmblemArchSz = 11 * lay.Zoom
-	// Fit emblem wordmark inside tile width.
-	maxEmblemW := leftW - z(36)
-	for lay.EmblemWordSz > 16*lay.Zoom && measureWidth(FontSansBold, lay.EmblemWordSz, lay.EmblemWord) > maxEmblemW {
-		lay.EmblemWordSz -= 1.5 * lay.Zoom
-	}
-	lay.EmblemWord = ellipsize(FontSansBold, lay.EmblemWordSz, lay.EmblemWord, maxEmblemW)
-	subMaxW := maxEmblemW
-	if lay.BuiltInLogo != nil {
-		subMaxW = leftW - z(56)
-	}
-	lay.EmblemSub = ellipsize(FontMonoRegular, lay.EmblemSubSz, lay.EmblemSub, subMaxW)
+	fitEmblemText(lay, 30, 13.5, leftW-z(36))
 
 	cy := lay.EmblemBox.Bottom() + z(12)
 	for i := 0; i < maxChips; i++ {
-		ch := chips[i]
-		ch.Rect = Rect{X: lay.Margin, Y: cy, W: leftW, H: chipH}
-		ch.FontSize = 12 * lay.Zoom
-		ch.MaxTextW = leftW - z(44)
-		ch.Text = ellipsize(FontMonoMedium, ch.FontSize, ch.Label+": "+ch.Value, ch.MaxTextW)
-		ch.MeasW = measureWidth(FontMonoMedium, ch.FontSize, ch.Text)
-		lay.Chips = append(lay.Chips, ch)
+		lay.Chips = append(lay.Chips, makeChip(chips[i], Rect{X: lay.Margin, Y: cy, W: leftW, H: chipH}, 12*lay.Zoom, leftW-z(44)))
 		cy += chipH + chipGap
 	}
 
 	// Right column: Header -> Spec Grid -> Meters.
-	headerH := z(82)
-	lay.HeaderBox = Rect{X: rightX, Y: top, W: rightW, H: headerH}
-	lay.EyebrowSz = 10.5 * lay.Zoom
-	lay.TitleSz = 27 * lay.Zoom
-	lay.SubtitleSz = 13.5 * lay.Zoom
-	lay.TitleMaxW = rightW
-	lay.SubtitleMaxW = rightW
-	lay.EyebrowText = ellipsize(FontSansBold, lay.EyebrowSz, eyebrow, rightW)
-	lay.TitleText = ellipsize(FontSansBold, lay.TitleSz, title, lay.TitleMaxW)
-	lay.TitleMeasW = measureWidth(FontSansBold, lay.TitleSz, lay.TitleText)
-	lay.SubtitleText = ellipsize(FontMonoRegular, lay.SubtitleSz, sub, lay.SubtitleMaxW)
-	lay.SubtitleMeasW = measureWidth(FontMonoRegular, lay.SubtitleSz, lay.SubtitleText)
+	layoutHeader(lay, Rect{X: rightX, Y: top, W: rightW, H: z(82)}, 10.5, 27, 13.5, eyebrow, title, sub)
 
-	meterH := 0.0
-	meterGap := z(12)
+	meterH, meterGap := 0.0, z(12)
 	if len(meters) > 0 {
 		meterH = z(78)
 	}
 	specTop := lay.HeaderBox.Bottom() + z(12)
 	specBottom := top + contentH
 	if meterH > 0 {
-		specBottom = top + contentH - meterH - z(14)
+		specBottom -= meterH + z(14)
 	}
 	lay.SpecPanelBox = Rect{X: rightX, Y: specTop, W: rightW, H: math.Max(z(80), specBottom-specTop)}
-
-	// Lay out specs in 2 columns inside SpecPanelBox.
 	placeSpecsInPanel(lay, specs, 2, z)
 
-	// Lay out meters side-by-side below SpecPanelBox.
 	if len(meters) > 0 {
-		my := lay.SpecPanelBox.Bottom() + z(14)
-		mw := (rightW - float64(len(meters)-1)*meterGap) / float64(len(meters))
-		for i := range meters {
-			m := meters[i]
-			m.Rect = Rect{X: rightX + float64(i)*(mw+meterGap), Y: my, W: mw, H: meterH}
-			m.LabelSize = 11 * lay.Zoom
-			m.SubSize = 11 * lay.Zoom
-			m.SubText = ellipsize(FontMonoRegular, m.SubSize, m.SubText, mw-z(24))
-			m.RightText = ellipsize(FontMonoMedium, m.LabelSize, m.RightText, mw*0.52)
-			lay.Meters = append(lay.Meters, m)
-		}
+		layoutMetersRow(lay, meters, rightX, lay.SpecPanelBox.Bottom()+z(14), rightW, meterGap, meterH, 11, 11, z)
 	}
 }
 
@@ -419,86 +346,81 @@ func layoutSquare(
 	specs []SpecItem, meters []MeterItem, chips []ChipItem,
 ) {
 	// Top band: Emblem left (260x210), Header + Chips right.
-	topBandH := z(210)
-	embW := z(260)
+	topBandH, embW := z(210), z(260)
 	lay.EmblemBox = Rect{X: lay.Margin, Y: top, W: embW, H: topBandH}
-	lay.EmblemWordSz = 28 * lay.Zoom
-	lay.EmblemSubSz = 13 * lay.Zoom
-	lay.EmblemArchSz = 11 * lay.Zoom
-	maxEW := embW - z(32)
-	for lay.EmblemWordSz > 16*lay.Zoom && measureWidth(FontSansBold, lay.EmblemWordSz, lay.EmblemWord) > maxEW {
-		lay.EmblemWordSz -= 1.5 * lay.Zoom
-	}
-	lay.EmblemWord = ellipsize(FontSansBold, lay.EmblemWordSz, lay.EmblemWord, maxEW)
-	subMaxEW := maxEW
-	if lay.BuiltInLogo != nil {
-		subMaxEW = embW - z(52)
-	}
-	lay.EmblemSub = ellipsize(FontMonoRegular, lay.EmblemSubSz, lay.EmblemSub, subMaxEW)
+	fitEmblemText(lay, 28, 13, embW-z(32))
 
-	rx := lay.EmblemBox.Right() + gap
-	rw := contentW - embW - gap
-	lay.HeaderBox = Rect{X: rx, Y: top, W: rw, H: z(104)}
-	lay.EyebrowSz = 11 * lay.Zoom
-	lay.TitleSz = 28 * lay.Zoom
-	lay.SubtitleSz = 14 * lay.Zoom
-	lay.TitleMaxW = rw
-	lay.SubtitleMaxW = rw
-	lay.EyebrowText = ellipsize(FontSansBold, lay.EyebrowSz, eyebrow, rw)
-	lay.TitleText = ellipsize(FontSansBold, lay.TitleSz, title, rw)
-	lay.TitleMeasW = measureWidth(FontSansBold, lay.TitleSz, lay.TitleText)
-	lay.SubtitleText = ellipsize(FontMonoRegular, lay.SubtitleSz, sub, rw)
-	lay.SubtitleMeasW = measureWidth(FontMonoRegular, lay.SubtitleSz, lay.SubtitleText)
+	rx, rw := lay.EmblemBox.Right()+gap, contentW-embW-gap
+	layoutHeader(lay, Rect{X: rx, Y: top, W: rw, H: z(104)}, 11, 28, 14, eyebrow, title, sub)
 
 	// Chips in a 2x2 grid under header inside the top band.
-	chipCols := 2
-	chipGap := z(10)
+	chipGap, chipH := z(10), z(40)
 	chipW := (rw - chipGap) / 2
-	chipH := z(40)
-	maxChips := min(len(chips), 4)
-	for i := 0; i < maxChips; i++ {
-		col := i % chipCols
-		row := i / chipCols
-		ch := chips[i]
-		ch.Rect = Rect{
-			X: rx + float64(col)*(chipW+chipGap),
-			Y: lay.HeaderBox.Bottom() + z(12) + float64(row)*(chipH+chipGap),
-			W: chipW,
-			H: chipH,
+	for i := 0; i < min(len(chips), 4); i++ {
+		r := Rect{
+			X: rx + float64(i%2)*(chipW+chipGap),
+			Y: lay.HeaderBox.Bottom() + z(12) + float64(i/2)*(chipH+chipGap),
+			W: chipW, H: chipH,
 		}
-		ch.FontSize = 12 * lay.Zoom
-		ch.MaxTextW = chipW - z(40)
-		ch.Text = ellipsize(FontMonoMedium, ch.FontSize, ch.Label+": "+ch.Value, ch.MaxTextW)
-		ch.MeasW = measureWidth(FontMonoMedium, ch.FontSize, ch.Text)
-		lay.Chips = append(lay.Chips, ch)
+		lay.Chips = append(lay.Chips, makeChip(chips[i], r, 12*lay.Zoom, chipW-z(40)))
 	}
 
-	// Bottom meters band.
 	meterH := 0.0
 	if len(meters) > 0 {
 		meterH = z(92)
 	}
-	specTop := top + topBandH + gap
-	specBottom := top + contentH
+	specTop, specBottom := top+topBandH+gap, top+contentH
 	if meterH > 0 {
-		specBottom = top + contentH - meterH - gap
+		specBottom -= meterH + gap
 	}
 	lay.SpecPanelBox = Rect{X: lay.Margin, Y: specTop, W: contentW, H: math.Max(z(160), specBottom-specTop)}
 	placeSpecsInPanel(lay, specs, 2, z)
 
 	if len(meters) > 0 {
-		my := lay.SpecPanelBox.Bottom() + gap
-		mGap := z(14)
-		mw := (contentW - float64(len(meters)-1)*mGap) / float64(len(meters))
-		for i := range meters {
-			m := meters[i]
-			m.Rect = Rect{X: lay.Margin + float64(i)*(mw+mGap), Y: my, W: mw, H: meterH}
-			m.LabelSize = 12 * lay.Zoom
-			m.SubSize = 11.5 * lay.Zoom
-			m.SubText = ellipsize(FontMonoRegular, m.SubSize, m.SubText, mw-z(24))
-			m.RightText = ellipsize(FontMonoMedium, m.LabelSize, m.RightText, mw*0.52)
-			lay.Meters = append(lay.Meters, m)
-		}
+		layoutMetersRow(lay, meters, lay.Margin, lay.SpecPanelBox.Bottom()+gap, contentW, z(14), meterH, 12, 11.5, z)
+	}
+}
+
+func fitEmblemText(lay *Layout, wordBase, subBase, maxW float64) {
+	lay.EmblemWordSz = wordBase * lay.Zoom
+	lay.EmblemSubSz = subBase * lay.Zoom
+	lay.EmblemArchSz = 11 * lay.Zoom
+	for lay.EmblemWordSz > 16*lay.Zoom && measureWidth(FontSansBold, lay.EmblemWordSz, lay.EmblemWord) > maxW {
+		lay.EmblemWordSz -= 1.5 * lay.Zoom
+	}
+	lay.EmblemWord = ellipsize(FontSansBold, lay.EmblemWordSz, lay.EmblemWord, maxW)
+	lay.EmblemSub = ellipsize(FontMonoRegular, lay.EmblemSubSz, lay.EmblemSub, maxW)
+}
+
+func layoutHeader(lay *Layout, box Rect, eyebrowBase, titleBase, subBase float64, eyebrow, title, sub string) {
+	lay.HeaderBox = box
+	lay.EyebrowSz = eyebrowBase * lay.Zoom
+	lay.TitleSz = titleBase * lay.Zoom
+	lay.SubtitleSz = subBase * lay.Zoom
+	lay.TitleMaxW, lay.SubtitleMaxW = box.W, box.W
+	lay.EyebrowText = ellipsize(FontSansBold, lay.EyebrowSz, eyebrow, box.W)
+	lay.TitleText = ellipsize(FontSansBold, lay.TitleSz, title, box.W)
+	lay.TitleMeasW = measureWidth(FontSansBold, lay.TitleSz, lay.TitleText)
+	lay.SubtitleText = ellipsize(FontMonoRegular, lay.SubtitleSz, sub, box.W)
+	lay.SubtitleMeasW = measureWidth(FontMonoRegular, lay.SubtitleSz, lay.SubtitleText)
+}
+
+func makeChip(ch ChipItem, rect Rect, fontSz, maxTextW float64) ChipItem {
+	ch.Rect, ch.FontSize, ch.MaxTextW = rect, fontSz, maxTextW
+	ch.Text = ellipsize(FontMonoMedium, fontSz, ch.Label+": "+ch.Value, maxTextW)
+	ch.MeasW = measureWidth(FontMonoMedium, fontSz, ch.Text)
+	return ch
+}
+
+func layoutMetersRow(lay *Layout, meters []MeterItem, x, y, totalW, gap, h, labelBase, subBase float64, z func(float64) float64) {
+	mw := (totalW - float64(len(meters)-1)*gap) / float64(len(meters))
+	for i, m := range meters {
+		m.Rect = Rect{X: x + float64(i)*(mw+gap), Y: y, W: mw, H: h}
+		m.LabelSize = labelBase * lay.Zoom
+		m.SubSize = subBase * lay.Zoom
+		m.SubText = ellipsize(FontMonoRegular, m.SubSize, m.SubText, mw-z(24))
+		m.RightText = ellipsize(FontMonoMedium, m.LabelSize, m.RightText, mw*0.52)
+		lay.Meters = append(lay.Meters, m)
 	}
 }
 
@@ -552,32 +474,23 @@ func placeSpecsInPanel(lay *Layout, specs []SpecItem, cols int, z func(float64) 
 }
 
 func (l *Layout) collectDrawnStrings() {
-	add := func(s string) {
-		if s != "" {
-			l.DrawnStrings = append(l.DrawnStrings, s)
+	add := func(vals ...string) {
+		for _, s := range vals {
+			if s != "" {
+				l.DrawnStrings = append(l.DrawnStrings, s)
+			}
 		}
 	}
-	add(l.EmblemWord)
-	add(l.EmblemSub)
-	add(l.EmblemArch)
-	add(l.EyebrowText)
-	add(l.TitleText)
-	add(l.SubtitleText)
+	add(l.EmblemWord, l.EmblemSub, l.EmblemArch, l.EyebrowText, l.TitleText, l.SubtitleText, l.FooterLeft, l.FooterCenter, l.FooterRight)
 	for _, s := range l.Specs {
-		add(s.Label)
-		add(s.Value)
+		add(s.Label, s.Value)
 	}
 	for _, m := range l.Meters {
-		add(m.Label)
-		add(m.RightText)
-		add(m.SubText)
+		add(m.Label, m.RightText, m.SubText)
 	}
 	for _, c := range l.Chips {
 		add(c.Text)
 	}
-	add(l.FooterLeft)
-	add(l.FooterCenter)
-	add(l.FooterRight)
 }
 
 func fieldAllowed(key string, opts Options) bool {
@@ -685,96 +598,55 @@ func extractSpecs(snap *snapshot.Snapshot, opts Options) []SpecItem {
 
 func extractMeters(snap *snapshot.Snapshot, opts Options, th Theme, accent color.RGBA) []MeterItem {
 	var out []MeterItem
-	pickColor := func(pct float64) color.RGBA {
-		switch {
-		case pct >= 90:
-			return th.Danger
-		case pct >= 80:
-			return th.Warn
-		default:
-			return accent
-		}
-	}
-	if snap.MemorySummary != nil && snap.MemorySummary.TotalBytes > 0 && fieldAllowed("memory", opts) {
-		m := snap.MemorySummary
-		if m.UsedBytes > 0 {
-			pct := math.Min(100, float64(m.UsedBytes)/float64(m.TotalBytes)*100)
-			out = append(out, MeterItem{
-				Name:      "memory",
-				Label:     "MEMORY",
-				Percent:   pct,
-				RightText: fmt.Sprintf("%.0f%%", pct),
-				SubText:   formatBytes(m.UsedBytes) + " / " + formatBytes(m.TotalBytes),
-				FillColor: pickColor(pct),
-			})
-		} else {
-			out = append(out, MeterItem{
-				Name:      "memory",
-				Label:     "MEMORY",
+	makeMeter := func(name, label string, used, total uint64, hasUsage bool, usedSub, capSub string) MeterItem {
+		if !hasUsage {
+			return MeterItem{
+				Name:      name,
+				Label:     label,
 				Percent:   -1,
-				RightText: formatBytes(m.TotalBytes),
-				SubText:   "Total installed RAM",
+				RightText: formatBytes(total),
+				SubText:   capSub,
 				FillColor: accent,
-			})
+			}
+		}
+		pct := math.Min(100, float64(used)/float64(total)*100)
+		fill := accent
+		if pct >= 90 {
+			fill = th.Danger
+		} else if pct >= 80 {
+			fill = th.Warn
+		}
+		return MeterItem{
+			Name:      name,
+			Label:     label,
+			Percent:   pct,
+			RightText: fmt.Sprintf("%.0f%%", pct),
+			SubText:   usedSub,
+			FillColor: fill,
 		}
 	}
-	if snap.MemorySummary != nil && snap.MemorySummary.SwapTotalBytes > 0 && fieldAllowed("swap", opts) {
-		m := snap.MemorySummary
-		if m.SwapUsedBytes > 0 || m.UsedBytes > 0 {
-			pct := math.Min(100, float64(m.SwapUsedBytes)/float64(m.SwapTotalBytes)*100)
-			out = append(out, MeterItem{
-				Name:      "swap",
-				Label:     "SWAP",
-				Percent:   pct,
-				RightText: fmt.Sprintf("%.0f%%", pct),
-				SubText:   formatBytes(m.SwapUsedBytes) + " / " + formatBytes(m.SwapTotalBytes),
-				FillColor: pickColor(pct),
-			})
-		} else {
-			out = append(out, MeterItem{
-				Name:      "swap",
-				Label:     "SWAP",
-				Percent:   -1,
-				RightText: formatBytes(m.SwapTotalBytes),
-				SubText:   "Configured swap / zram",
-				FillColor: accent,
-			})
-		}
+	if m := snap.MemorySummary; m != nil && m.TotalBytes > 0 && fieldAllowed("memory", opts) {
+		out = append(out, makeMeter("memory", "MEMORY", m.UsedBytes, m.TotalBytes, m.UsedBytes > 0,
+			formatBytes(m.UsedBytes)+" / "+formatBytes(m.TotalBytes), "Total installed RAM"))
 	}
-	if snap.Disk != nil && snap.Disk.TotalBytes > 0 && fieldAllowed("disk", opts) {
-		d := snap.Disk
+	if m := snap.MemorySummary; m != nil && m.SwapTotalBytes > 0 && fieldAllowed("swap", opts) {
+		out = append(out, makeMeter("swap", "SWAP", m.SwapUsedBytes, m.SwapTotalBytes, m.SwapUsedBytes > 0 || m.UsedBytes > 0,
+			formatBytes(m.SwapUsedBytes)+" / "+formatBytes(m.SwapTotalBytes), "Configured swap / zram"))
+	}
+	if d := snap.Disk; d != nil && d.TotalBytes > 0 && fieldAllowed("disk", opts) {
 		lbl := "DISK"
+		usedSub := formatBytes(d.UsedBytes) + " / " + formatBytes(d.TotalBytes)
+		capSub := "Total storage"
 		if d.Mount != "" {
 			lbl = "DISK (" + d.Mount + ")"
 		}
-		if d.UsedBytes > 0 {
-			pct := math.Min(100, float64(d.UsedBytes)/float64(d.TotalBytes)*100)
-			sub := formatBytes(d.UsedBytes) + " / " + formatBytes(d.TotalBytes)
-			if d.FSType != "" {
-				sub += " · " + d.FSType
-			}
-			out = append(out, MeterItem{
-				Name:      "disk",
-				Label:     lbl,
-				Percent:   pct,
-				RightText: fmt.Sprintf("%.0f%%", pct),
-				SubText:   sub,
-				FillColor: pickColor(pct),
-			})
-		} else {
-			sub := "Total storage"
-			if d.DriveCount > 0 {
-				sub = fmt.Sprintf("%d drives detected", d.DriveCount)
-			}
-			out = append(out, MeterItem{
-				Name:      "disk",
-				Label:     lbl,
-				Percent:   -1,
-				RightText: formatBytes(d.TotalBytes),
-				SubText:   sub,
-				FillColor: accent,
-			})
+		if d.FSType != "" {
+			usedSub += " · " + d.FSType
 		}
+		if d.DriveCount > 0 {
+			capSub = fmt.Sprintf("%d drives detected", d.DriveCount)
+		}
+		out = append(out, makeMeter("disk", lbl, d.UsedBytes, d.TotalBytes, d.UsedBytes > 0, usedSub, capSub))
 	}
 	return out
 }
@@ -800,116 +672,39 @@ func extractChips(snap *snapshot.Snapshot, opts Options) []ChipItem {
 	return out
 }
 
-func resolveBuiltInLogo(snap *snapshot.Snapshot) (image.Image, logos.Meta, bool) {
-	if snap == nil || snap.OS == nil {
-		return nil, logos.Meta{}, false
-	}
-	id := strings.ToLower(strings.TrimSpace(snap.OS.ID))
-	if id != "" {
-		if img, meta, ok := logos.For(id); ok {
-			return img, meta, true
-		}
-		// Known excluded OS IDs keep the typographic text tile and never fall
-		// back through idLike or Tux.
-		if _, known := distroAccents[id]; known {
-			return nil, logos.Meta{}, false
-		}
-	}
-	if isUnknownLinux(snap.OS) {
-		return logos.For("linux")
-	}
-	return nil, logos.Meta{}, false
+var emblemWords = map[string]string{
+	"ubuntu": "UBUNTU", "debian": "DEBIAN", "raspbian": "RPI OS", "arch": "ARCH",
+	"fedora": "FEDORA", "dsm": "DSM", "macos": "macOS", "windows": "WINDOWS",
+	"alpine": "ALPINE", "nixos": "NixOS", "opensuse": "openSUSE", "linuxmint": "MINT",
+	"manjaro": "MANJARO", "gentoo": "GENTOO", "kali": "KALI", "omarchy": "OMARCHY",
 }
 
-// BuiltInLogoMeta reports which built-in OS mark, if any, a card for snap shows
-// (share pages credit its owner). User --logo files are never involved here.
-func BuiltInLogoMeta(snap *snapshot.Snapshot) (logos.Meta, bool) {
-	_, meta, ok := resolveBuiltInLogo(snap)
-	return meta, ok
-}
-
-func isUnknownLinux(osInfo *snapshot.OSInfo) bool {
-	if osInfo == nil {
-		return false
+func resolveCardTitle(snap *snapshot.Snapshot, override string) string {
+	if t := strings.TrimSpace(override); t != "" {
+		return t
 	}
-	switch strings.ToLower(strings.TrimSpace(osInfo.ID)) {
-	case "macos", "darwin", "windows", "dsm", "freebsd", "openbsd", "netbsd", "dragonfly", "solaris", "illumos":
-		return false
+	if snap.Model != "" {
+		return snap.Model
 	}
-	if strings.TrimSpace(osInfo.IDLike) != "" {
-		return true
+	if snap.OS != nil && snap.OS.Pretty != "" {
+		return snap.OS.Pretty
 	}
-	text := strings.ToLower(osInfo.Name + " " + osInfo.Pretty + " " + osInfo.Kernel)
-	return strings.Contains(text, "linux")
-}
-
-func buildLogoPillText(snap *snapshot.Snapshot, meta logos.Meta) string {
-	brand := meta.Brand
-	if snap.OS != nil && !strings.EqualFold(strings.TrimSpace(snap.OS.ID), meta.ID) {
-		if n := strings.TrimSpace(snap.OS.Name); n != "" {
-			brand = n
-		}
-	}
-	ver := ""
-	if snap.OS != nil {
-		ver = strings.TrimSpace(snap.OS.Version)
-		if ver == "" {
-			ver = strings.TrimSpace(snap.OS.Codename)
-		}
-	}
-	if ver == "" {
-		ver = "rolling"
-	}
-	return strings.TrimSpace(brand + " " + ver)
+	return "Linux Machine"
 }
 
 func buildEmblemText(snap *snapshot.Snapshot) (word, sub string) {
 	if snap.OS == nil {
 		return "LINUX", snap.Platform
 	}
-	id := strings.ToLower(snap.OS.ID)
-	switch id {
-	case "ubuntu":
-		word = "UBUNTU"
-	case "debian":
-		word = "DEBIAN"
-	case "raspbian":
-		word = "RPI OS"
-	case "arch":
-		word = "ARCH"
-	case "fedora":
-		word = "FEDORA"
-	case "dsm":
-		word = "DSM"
-	case "macos":
-		word = "macOS"
-	case "windows":
-		word = "WINDOWS"
-	case "alpine":
-		word = "ALPINE"
-	case "nixos":
-		word = "NixOS"
-	case "opensuse":
-		word = "openSUSE"
-	case "linuxmint":
-		word = "MINT"
-	case "manjaro":
-		word = "MANJARO"
-	case "gentoo":
-		word = "GENTOO"
-	case "kali":
-		word = "KALI"
-	case "omarchy":
-		word = "OMARCHY"
-	default:
-		if snap.OS.Name != "" {
-			word = strings.ToUpper(strings.Fields(snap.OS.Name)[0])
-		} else {
-			word = "LINUX"
-		}
+	if w, ok := emblemWords[strings.ToLower(snap.OS.ID)]; ok {
+		word = w
+	} else if snap.OS.Name != "" {
+		word = strings.ToUpper(strings.Fields(snap.OS.Name)[0])
+	} else {
+		word = "LINUX"
 	}
 	sub = snap.OS.Version
-	if sub == "" && snap.OS.Codename != "" {
+	if sub == "" {
 		sub = snap.OS.Codename
 	}
 	if sub == "" {

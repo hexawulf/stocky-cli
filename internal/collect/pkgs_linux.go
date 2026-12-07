@@ -12,31 +12,28 @@ import (
 )
 
 func collectPackagesLinux(ctx context.Context, fsys fs.FS, opts Options) []snapshot.PackageCount {
+	counts := []struct {
+		manager string
+		count   int
+	}{
+		{"dpkg", countMatchingLines(fsys, "var/lib/dpkg/status", func(s string) bool { return s == "Status: install ok installed" })},
+		{"pacman", countSubdirs(fsys, "var/lib/pacman/local", "")},
+		{"apk", countMatchingLines(fsys, "lib/apk/db/installed", func(s string) bool { return strings.HasPrefix(s, "P:") })},
+		{"flatpak", countSubdirs(fsys, "var/lib/flatpak/app", "")},
+		{"snap", countSubdirs(fsys, "snap", "bin")},
+		{"rpm", countRPM(ctx, fsys, opts)},
+	}
 	var out []snapshot.PackageCount
-
-	if n := countDpkg(fsys); n > 0 {
-		out = append(out, snapshot.PackageCount{Manager: "dpkg", Count: n})
-	}
-	if n := countPacman(fsys); n > 0 {
-		out = append(out, snapshot.PackageCount{Manager: "pacman", Count: n})
-	}
-	if n := countAPK(fsys); n > 0 {
-		out = append(out, snapshot.PackageCount{Manager: "apk", Count: n})
-	}
-	if n := countFlatpak(fsys); n > 0 {
-		out = append(out, snapshot.PackageCount{Manager: "flatpak", Count: n})
-	}
-	if n := countSnap(fsys); n > 0 {
-		out = append(out, snapshot.PackageCount{Manager: "snap", Count: n})
-	}
-	if n := countRPM(ctx, fsys, opts); n > 0 {
-		out = append(out, snapshot.PackageCount{Manager: "rpm", Count: n})
+	for _, c := range counts {
+		if c.count > 0 {
+			out = append(out, snapshot.PackageCount{Manager: c.manager, Count: c.count})
+		}
 	}
 	return out
 }
 
-func countDpkg(fsys fs.FS) int {
-	f, err := fsys.Open("var/lib/dpkg/status")
+func countMatchingLines(fsys fs.FS, name string, match func(string) bool) int {
+	f, err := fsys.Open(name)
 	if err != nil {
 		return 0
 	}
@@ -45,65 +42,21 @@ func countDpkg(fsys fs.FS) int {
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	n := 0
 	for sc.Scan() {
-		if sc.Text() == "Status: install ok installed" {
+		if match(sc.Text()) {
 			n++
 		}
 	}
 	return n
 }
 
-func countPacman(fsys fs.FS) int {
-	entries, err := fs.ReadDir(fsys, "var/lib/pacman/local")
+func countSubdirs(fsys fs.FS, dir, skip string) int {
+	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
 		return 0
 	}
 	n := 0
 	for _, e := range entries {
-		if e.IsDir() {
-			n++
-		}
-	}
-	return n
-}
-
-func countAPK(fsys fs.FS) int {
-	f, err := fsys.Open("lib/apk/db/installed")
-	if err != nil {
-		return 0
-	}
-	defer func() { _ = f.Close() }()
-	sc := bufio.NewScanner(f)
-	n := 0
-	for sc.Scan() {
-		if strings.HasPrefix(sc.Text(), "P:") {
-			n++
-		}
-	}
-	return n
-}
-
-func countFlatpak(fsys fs.FS) int {
-	entries, err := fs.ReadDir(fsys, "var/lib/flatpak/app")
-	if err != nil {
-		return 0
-	}
-	n := 0
-	for _, e := range entries {
-		if e.IsDir() {
-			n++
-		}
-	}
-	return n
-}
-
-func countSnap(fsys fs.FS) int {
-	entries, err := fs.ReadDir(fsys, "snap")
-	if err != nil {
-		return 0
-	}
-	n := 0
-	for _, e := range entries {
-		if e.IsDir() && e.Name() != "bin" {
+		if e.IsDir() && (skip == "" || e.Name() != skip) {
 			n++
 		}
 	}
