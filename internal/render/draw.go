@@ -148,7 +148,7 @@ func drawEmblem(dst *image.RGBA, l *Layout, z, zz func(float64) float64) {
 
 	switch {
 	case l.Logo != nil:
-		drawLogoScaled(dst, l.Logo, z(er.X)+zz(24), z(er.Y)+zz(24), z(er.W)-zz(48), z(er.H)-zz(68))
+		drawLogoKernel(dst, xdraw.CatmullRom, l.Logo, z(er.X)+zz(24), z(er.Y)+zz(24), z(er.W)-zz(48), z(er.H)-zz(68))
 	case l.BuiltInLogo != nil:
 		drawBuiltInEmblem(dst, l, z, zz)
 	default:
@@ -247,10 +247,6 @@ func builtInLogoSource(l *Layout, maxW, maxH float64) image.Image {
 		return lvl
 	}
 	return l.BuiltInLogo
-}
-
-func drawLogoScaled(dst *image.RGBA, logo image.Image, x, y, maxW, maxH float64) {
-	drawLogoKernel(dst, xdraw.CatmullRom, logo, x, y, maxW, maxH)
 }
 
 // drawLogoKernel fits logo into the box, centred, resampling with kernel k.
