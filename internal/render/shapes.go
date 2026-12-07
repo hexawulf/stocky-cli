@@ -173,85 +173,82 @@ func edgeMask16(p int, lo, hi, sw float64, stroke bool) uint32 {
 	return uint32(float32(c) * 0xffff.ffp0)
 }
 
+func blendOver16(d []byte, sr, sg, sb, sa, invA uint32) {
+	d[0] = uint8(((uint32(d[0])*0x101*invA + sr) / 0xffff) >> 8)
+	d[1] = uint8(((uint32(d[1])*0x101*invA + sg) / 0xffff) >> 8)
+	d[2] = uint8(((uint32(d[2])*0x101*invA + sb) / 0xffff) >> 8)
+	d[3] = uint8(((uint32(d[3])*0x101*invA + sa) / 0xffff) >> 8)
+}
+
 func fillOpaqueSpan(row []byte, n int, col color.RGBA) {
-	if n <= 0 {
-		return
-	}
 	end := n * 4
-	row[0] = col.R
-	row[1] = col.G
-	row[2] = col.B
-	row[3] = 0xff
+	row[0], row[1], row[2], row[3] = col.R, col.G, col.B, 0xff
 	for k := 4; k < end; k *= 2 {
 		copy(row[k:end], row[:k])
 	}
 }
 
-func blendUniformSpan16(row []byte, n int, col color.RGBA, ma uint32) {
-	if n <= 0 || ma == 0 {
+func fillRowSpan(dst *image.RGBA, x0, x1, dy int, col color.RGBA, ma uint32, opaqueTpl *[]byte) {
+	if ma == 0 || x0 >= x1 {
 		return
 	}
+	n := x1 - x0
+	dOff := dst.PixOffset(x0, dy)
+	span := dst.Pix[dOff : dOff+n*4]
 	if ma == 0xffff && col.A == 0xff {
-		fillOpaqueSpan(row, n, col)
+		if *opaqueTpl == nil {
+			fillOpaqueSpan(span, n, col)
+			*opaqueTpl = span
+		} else {
+			copy(span, *opaqueTpl)
+		}
 		return
 	}
-	sr := uint32(col.R) * 0x101 * ma
-	sg := uint32(col.G) * 0x101 * ma
-	sb := uint32(col.B) * 0x101 * ma
-	sa := uint32(col.A) * 0x101 * ma
+	sr, sg, sb, sa := uint32(col.R)*0x101*ma, uint32(col.G)*0x101*ma, uint32(col.B)*0x101*ma, uint32(col.A)*0x101*ma
 	invA := 0xffff - sa/0xffff
-	end := n * 4
-	_ = row[end-1]
-	for i := 0; i < end; i += 4 {
-		row[i] = uint8(((uint32(row[i])*0x101*invA + sr) / 0xffff) >> 8)
-		row[i+1] = uint8(((uint32(row[i+1])*0x101*invA + sg) / 0xffff) >> 8)
-		row[i+2] = uint8(((uint32(row[i+2])*0x101*invA + sb) / 0xffff) >> 8)
-		row[i+3] = uint8(((uint32(row[i+3])*0x101*invA + sa) / 0xffff) >> 8)
+	for i := 0; i < n*4; i += 4 {
+		blendOver16(span[i:i+4], sr, sg, sb, sa, invA)
 	}
 }
 
 func copyRectPixels(dst *image.RGBA, dp image.Point, src *image.RGBA, sr image.Rectangle) {
-	w, h := sr.Dx(), sr.Dy()
-	if w <= 0 || h <= 0 {
-		return
-	}
-	rowBytes := w * 4
-	for row := 0; row < h; row++ {
+	rowBytes := sr.Dx() * 4
+	for row := 0; row < sr.Dy(); row++ {
 		dOff := dst.PixOffset(dp.X, dp.Y+row)
 		sOff := src.PixOffset(sr.Min.X, sr.Min.Y+row)
 		copy(dst.Pix[dOff:dOff+rowBytes], src.Pix[sOff:sOff+rowBytes])
 	}
 }
 
+func rasterizeRoundedUniform(dst *image.RGBA, bounds image.Rectangle, ox, oy, w, h, r, rawR, sw float64, col color.RGBA, stroke bool) {
+	ras := vector.NewRasterizer(bounds.Dx(), bounds.Dy())
+	addRoundedRectPath(ras, float32(ox), float32(oy), float32(w), float32(h), float32(r), false)
+	if stroke {
+		addRoundedRectPath(ras, float32(ox+sw), float32(oy+sw), float32(w-2*sw), float32(h-2*sw), float32(math.Max(0, rawR-sw)), true)
+	}
+	ras.DrawOp = draw.Over
+	ras.Draw(dst, bounds, image.NewUniform(col), image.Point{})
+}
+
 func computeNineSlice(x, y, w, h, r, sw float64, stroke bool) (bx, by, bw, bh, leftW, topH, cutX, cutY int, rc float64) {
 	rc = math.Min(r, math.Min(w/2, h/2))
-	margin := 0.0
-	pad := rc + 1
+	margin, pad := 0.0, rc+1
 	if stroke {
-		margin = sw
-		pad = math.Max(rc, sw) + 1
+		margin, pad = sw, math.Max(rc, sw)+1
 	}
-	bx = int(math.Floor(x - margin))
-	by = int(math.Floor(y - margin))
-	bw = int(math.Ceil(x+w+margin)) - bx
-	bh = int(math.Ceil(y+h+margin)) - by
+	bx, by = int(math.Floor(x-margin)), int(math.Floor(y-margin))
+	bw, bh = int(math.Ceil(x+w+margin))-bx, int(math.Ceil(y+h+margin))-by
 	if bw <= 0 || bh <= 0 {
 		return
 	}
-	lx := int(math.Ceil(x + pad))
-	rx := int(math.Floor(x + w - pad))
-	ty := int(math.Ceil(y + pad))
-	by2 := int(math.Floor(y + h - pad))
-
-	leftW = bw
+	lx, rx := int(math.Ceil(x+pad)), int(math.Floor(x+w-pad))
+	ty, by2 := int(math.Ceil(y+pad)), int(math.Floor(y+h-pad))
+	leftW, topH = bw, bh
 	if rx-lx > 1 {
-		cutX = rx - lx - 1
-		leftW = lx - bx
+		cutX, leftW = rx-lx-1, lx-bx
 	}
-	topH = bh
 	if by2-ty > 1 {
-		cutY = by2 - ty - 1
-		topH = ty - by
+		cutY, topH = by2-ty-1, ty-by
 	}
 	return
 }
@@ -262,167 +259,89 @@ func drawUniformRoundedRect(dst *image.RGBA, x, y, w, h, r, sw float64, col colo
 		return
 	}
 	if cutX == 0 || cutY == 0 || cutX*cutY < 4096 {
-		ras := vector.NewRasterizer(bw, bh)
-		ox, oy := float32(x-float64(bx)), float32(y-float64(by))
-		addRoundedRectPath(ras, ox, oy, float32(w), float32(h), float32(rc))
-		if stroke {
-			ir := float32(math.Max(0, r-sw))
-			addRoundedRectPathCCW(ras, ox+float32(sw), oy+float32(sw), float32(w-2*sw), float32(h-2*sw), ir)
-		}
-		ras.DrawOp = draw.Over
-		ras.Draw(dst, image.Rect(bx, by, bx+bw, by+bh), image.NewUniform(col), image.Point{})
+		rasterizeRoundedUniform(dst, image.Rect(bx, by, bx+bw, by+bh), x-float64(bx), y-float64(by), w, h, rc, r, sw, col, stroke)
 		return
 	}
 
 	db := dst.Bounds()
-	x0, y0 := max(bx, db.Min.X), max(by, db.Min.Y)
-	x1, y1 := min(bx+bw, db.Max.X), min(by+bh, db.Max.Y)
-	if x0 >= x1 || y0 >= y1 {
+	if max(bx, db.Min.X) >= min(bx+bw, db.Max.X) || max(by, db.Min.Y) >= min(by+bh, db.Max.Y) {
 		return
 	}
 
 	mw, mh := bw-cutX, bh-cutY
-	midXEnd := leftW + cutX + 1
-	midYEnd := topH + cutY + 1
-	rightW := bw - midXEnd
-	botH := bh - midYEnd
-
-	// Build the 4 corner patches in a compact mw x mh RGBA scratch so vector.Rasterizer
-	// uses its exact 16-bit uniform OpOver path on all curved corners.
-	type patch struct {
-		dx, dy, sx, sy, pw, ph int
-	}
+	midXEnd, midYEnd := leftW+cutX+1, topH+cutY+1
+	type patch struct{ dx, dy, sx, sy, pw, ph int }
 	var patches [4]patch
 	np := 0
-	addPatch := func(dx, dy, sx, sy, pw, ph int) {
-		if pw <= 0 || ph <= 0 {
-			return
+	for _, c := range [4][6]int{
+		{bx, by, 0, 0, leftW, topH},
+		{bx + midXEnd, by, leftW + 1, 0, bw - midXEnd, topH},
+		{bx, by + midYEnd, 0, topH + 1, leftW, bh - midYEnd},
+		{bx + midXEnd, by + midYEnd, leftW + 1, topH + 1, bw - midXEnd, bh - midYEnd},
+	} {
+		cx0, cy0 := max(c[0], db.Min.X), max(c[1], db.Min.Y)
+		cx1, cy1 := min(c[0]+c[4], db.Max.X), min(c[1]+c[5], db.Max.Y)
+		if cx0 < cx1 && cy0 < cy1 {
+			patches[np] = patch{cx0, cy0, c[2] + cx0 - c[0], c[3] + cy0 - c[1], cx1 - cx0, cy1 - cy0}
+			np++
 		}
-		cx0, cy0 := max(dx, db.Min.X), max(dy, db.Min.Y)
-		cx1, cy1 := min(dx+pw, db.Max.X), min(dy+ph, db.Max.Y)
-		if cx0 >= cx1 || cy0 >= cy1 {
-			return
-		}
-		patches[np] = patch{dx: cx0, dy: cy0, sx: sx + (cx0 - dx), sy: sy + (cy0 - dy), pw: cx1 - cx0, ph: cy1 - cy0}
-		np++
 	}
-	addPatch(bx, by, 0, 0, leftW, topH)
-	addPatch(bx+midXEnd, by, leftW+1, 0, rightW, topH)
-	addPatch(bx, by+midYEnd, 0, topH+1, leftW, botH)
-	addPatch(bx+midXEnd, by+midYEnd, leftW+1, topH+1, rightW, botH)
-
 	if np > 0 {
 		scratch := image.NewRGBA(image.Rect(0, 0, mw, mh))
-		for i := 0; i < np; i++ {
-			p := patches[i]
+		for _, p := range patches[:np] {
 			copyRectPixels(scratch, image.Pt(p.sx, p.sy), dst, image.Rect(p.dx, p.dy, p.dx+p.pw, p.dy+p.ph))
 		}
-		ras := vector.NewRasterizer(mw, mh)
-		ox, oy := float32(x-float64(bx)), float32(y-float64(by))
-		rw, rh := float32(w-float64(cutX)), float32(h-float64(cutY))
-		addRoundedRectPath(ras, ox, oy, rw, rh, float32(rc))
-		if stroke {
-			ir := float32(math.Max(0, r-sw))
-			addRoundedRectPathCCW(ras, ox+float32(sw), oy+float32(sw), rw-float32(2*sw), rh-float32(2*sw), ir)
-		}
-		ras.DrawOp = draw.Over
-		ras.Draw(scratch, scratch.Bounds(), image.NewUniform(col), image.Point{})
-		for i := 0; i < np; i++ {
-			p := patches[i]
+		rasterizeRoundedUniform(scratch, scratch.Bounds(), x-float64(bx), y-float64(by), w-float64(cutX), h-float64(cutY), rc, r, sw, col, stroke)
+		for _, p := range patches[:np] {
 			copyRectPixels(dst, image.Pt(p.dx, p.dy), scratch, image.Rect(p.sx, p.sy, p.sx+p.pw, p.sy+p.ph))
 		}
 	}
 
-	// Straight horizontal top & bottom edge bands.
 	hx0, hx1 := max(bx+leftW, db.Min.X), min(bx+midXEnd, db.Max.X)
 	if hx0 < hx1 {
-		fillBand := func(ry0, ry1 int) {
-			ry0, ry1 = max(ry0, db.Min.Y), min(ry1, db.Max.Y)
-			var opaqueTpl []byte
-			for dy := ry0; dy < ry1; dy++ {
-				ma := edgeMask16(dy, y, y+h, sw, stroke)
-				if ma == 0 {
-					continue
-				}
-				dOff := dst.PixOffset(hx0, dy)
-				span := dst.Pix[dOff : dOff+(hx1-hx0)*4]
-				if ma == 0xffff && col.A == 0xff {
-					if opaqueTpl == nil {
-						fillOpaqueSpan(span, hx1-hx0, col)
-						opaqueTpl = span
-					} else {
-						copy(span, opaqueTpl)
-					}
-				} else {
-					blendUniformSpan16(span, hx1-hx0, col, ma)
-				}
+		for _, band := range [2][2]int{{by, by + topH}, {by + midYEnd, by + bh}} {
+			var tpl []byte
+			for dy := max(band[0], db.Min.Y); dy < min(band[1], db.Max.Y); dy++ {
+				fillRowSpan(dst, hx0, hx1, dy, col, edgeMask16(dy, y, y+h, sw, stroke), &tpl)
 			}
 		}
-		fillBand(by, by+topH)
-		fillBand(by+midYEnd, by+bh)
 	}
 
-	// Straight vertical left & right edge bands plus interior (skipped for stroke).
 	vy0, vy1 := max(by+topH, db.Min.Y), min(by+midYEnd, db.Max.Y)
-	if vy0 < vy1 {
-		fillVertBand := func(rx0, rx1 int) {
-			rx0, rx1 = max(rx0, db.Min.X), min(rx1, db.Max.X)
-			for dx := rx0; dx < rx1; dx++ {
-				ma := edgeMask16(dx, x, x+w, sw, stroke)
-				if ma == 0 {
-					continue
-				}
-				if ma == 0xffff && col.A == 0xff {
-					for dy := vy0; dy < vy1; dy++ {
-						i := dst.PixOffset(dx, dy)
-						dst.Pix[i] = col.R
-						dst.Pix[i+1] = col.G
-						dst.Pix[i+2] = col.B
-						dst.Pix[i+3] = 0xff
-					}
+	if vy0 >= vy1 {
+		return
+	}
+	for _, band := range [2][2]int{{bx, bx + leftW}, {bx + midXEnd, bx + bw}} {
+		for dx := max(band[0], db.Min.X); dx < min(band[1], db.Max.X); dx++ {
+			ma := edgeMask16(dx, x, x+w, sw, stroke)
+			if ma == 0 {
+				continue
+			}
+			opaque := ma == 0xffff && col.A == 0xff
+			sr, sg, sb, sa := uint32(col.R)*0x101*ma, uint32(col.G)*0x101*ma, uint32(col.B)*0x101*ma, uint32(col.A)*0x101*ma
+			invA := 0xffff - sa/0xffff
+			for dy := vy0; dy < vy1; dy++ {
+				i := dst.PixOffset(dx, dy)
+				if opaque {
+					dst.Pix[i], dst.Pix[i+1], dst.Pix[i+2], dst.Pix[i+3] = col.R, col.G, col.B, 0xff
 				} else {
-					sr := uint32(col.R) * 0x101 * ma
-					sg := uint32(col.G) * 0x101 * ma
-					sb := uint32(col.B) * 0x101 * ma
-					sa := uint32(col.A) * 0x101 * ma
-					invA := 0xffff - sa/0xffff
-					for dy := vy0; dy < vy1; dy++ {
-						i := dst.PixOffset(dx, dy)
-						dst.Pix[i] = uint8(((uint32(dst.Pix[i])*0x101*invA + sr) / 0xffff) >> 8)
-						dst.Pix[i+1] = uint8(((uint32(dst.Pix[i+1])*0x101*invA + sg) / 0xffff) >> 8)
-						dst.Pix[i+2] = uint8(((uint32(dst.Pix[i+2])*0x101*invA + sb) / 0xffff) >> 8)
-						dst.Pix[i+3] = uint8(((uint32(dst.Pix[i+3])*0x101*invA + sa) / 0xffff) >> 8)
-					}
+					blendOver16(dst.Pix[i:i+4], sr, sg, sb, sa, invA)
 				}
 			}
 		}
-		fillVertBand(bx, bx+leftW)
-		fillVertBand(bx+midXEnd, bx+bw)
-		if !stroke && hx0 < hx1 {
-			var opaqueTpl []byte
-			for dy := vy0; dy < vy1; dy++ {
-				dOff := dst.PixOffset(hx0, dy)
-				span := dst.Pix[dOff : dOff+(hx1-hx0)*4]
-				if col.A == 0xff {
-					if opaqueTpl == nil {
-						fillOpaqueSpan(span, hx1-hx0, col)
-						opaqueTpl = span
-					} else {
-						copy(span, opaqueTpl)
-					}
-				} else {
-					blendUniformSpan16(span, hx1-hx0, col, 0xffff)
-				}
-			}
+	}
+	if !stroke && hx0 < hx1 {
+		var tpl []byte
+		for dy := vy0; dy < vy1; dy++ {
+			fillRowSpan(dst, hx0, hx1, dy, col, 0xffff, &tpl)
 		}
 	}
 }
 
 func fillRoundedRect(dst *image.RGBA, x, y, w, h, r float64, col color.RGBA) {
-	if w <= 0 || h <= 0 || col.A == 0 {
-		return
+	if w > 0 && h > 0 && col.A != 0 {
+		drawUniformRoundedRect(dst, x, y, w, h, r, 0, col, false)
 	}
-	drawUniformRoundedRect(dst, x, y, w, h, r, 0, col, false)
 }
 
 func fillGradientRoundedRect(dst *image.RGBA, x, y, w, h, r float64, c0, c1 color.RGBA) {
@@ -434,64 +353,49 @@ func fillGradientRoundedRect(dst *image.RGBA, x, y, w, h, r float64, c0, c1 colo
 		return
 	}
 	db := dst.Bounds()
-	x0, y0 := max(bx, db.Min.X), max(by, db.Min.Y)
-	x1, y1 := min(bx+bw, db.Max.X), min(by+bh, db.Max.Y)
+	x0, y0, x1, y1 := max(bx, db.Min.X), max(by, db.Min.Y), min(bx+bw, db.Max.X), min(by+bh, db.Max.Y)
 	if x0 >= x1 || y0 >= y1 {
 		return
 	}
 
 	mw, mh := bw-cutX, bh-cutY
 	ras := vector.NewRasterizer(mw, mh)
-	addRoundedRectPath(ras, float32(x-float64(bx)), float32(y-float64(by)), float32(w-float64(cutX)), float32(h-float64(cutY)), float32(rc))
+	addRoundedRectPath(ras, float32(x-float64(bx)), float32(y-float64(by)), float32(w-float64(cutX)), float32(h-float64(cutY)), float32(rc), false)
 	mask := image.NewAlpha(image.Rect(0, 0, mw, mh))
 	ras.DrawOp = draw.Src
 	ras.Draw(mask, mask.Bounds(), image.Opaque, image.Point{})
 
-	invW := 0.55 / float64(max(bw, 1))
-	invH := 0.45 / float64(max(bh, 1))
+	invW, invH := 0.55/float64(max(bw, 1)), 0.45/float64(max(bh, 1))
 	r0, g0, b0 := float64(c0.R), float64(c0.G), float64(c0.B)
 	dr, dg, dbCol := float64(c1.R)-r0, float64(c1.G)-g0, float64(c1.B)-b0
-	px0, px1 := x0-bx, x1-bx
-	py0, py1 := y0-by, y1-by
-	midXEnd := leftW + cutX + 1
-	midYEnd := topH + cutY + 1
-	dxBase := bx - db.Min.X
+	px0, px1, py0, py1 := x0-bx, x1-bx, y0-by, y1-by
+	midXEnd, midYEnd, dxBase := leftW+cutX+1, topH+cutY+1, bx-db.Min.X
 
 	blendGradPixel := func(dRow []byte, px int, ty float64, a uint8) {
 		if a == 0 {
 			return
 		}
 		t := float64(px)*invW + ty
-		sr := uint8(r0 + dr*t)
-		sg := uint8(g0 + dg*t)
-		sb := uint8(b0 + dbCol*t)
+		sr, sg, sb := uint8(r0+dr*t), uint8(g0+dg*t), uint8(b0+dbCol*t)
 		di := (dxBase + px) * 4
 		if a == 0xff {
-			dRow[di] = sr
-			dRow[di+1] = sg
-			dRow[di+2] = sb
-			dRow[di+3] = 0xff
+			dRow[di], dRow[di+1], dRow[di+2], dRow[di+3] = sr, sg, sb, 0xff
 			return
 		}
 		ma := uint32(a) * 0x101
-		invA := 0xffff - ma
-		dRow[di] = uint8(((uint32(sr)*0x101*ma + uint32(dRow[di])*0x101*invA) / 0xffff) >> 8)
-		dRow[di+1] = uint8(((uint32(sg)*0x101*ma + uint32(dRow[di+1])*0x101*invA) / 0xffff) >> 8)
-		dRow[di+2] = uint8(((uint32(sb)*0x101*ma + uint32(dRow[di+2])*0x101*invA) / 0xffff) >> 8)
-		dRow[di+3] = uint8(((0xffff*ma + uint32(dRow[di+3])*0x101*invA) / 0xffff) >> 8)
+		blendOver16(dRow[di:di+4], uint32(sr)*0x101*ma, uint32(sg)*0x101*ma, uint32(sb)*0x101*ma, 0xffff*ma, 0xffff-ma)
 	}
 
 	for py := py0; py < py1; py++ {
 		my := py
 		if cutY > 0 && py >= topH {
-			if py < midYEnd {
-				my = topH
-			} else {
+			my = topH
+			if py >= midYEnd {
 				my = py - cutY
 			}
 		}
 		ty := float64(py) * invH
-		mRow := mask.Pix[my*mask.Stride : my*mask.Stride+mask.Stride]
+		mRow := mask.Pix[my*mask.Stride : (my+1)*mask.Stride]
 		dRow := dst.Pix[(by+py-db.Min.Y)*dst.Stride:]
 
 		for px, l1 := px0, min(px1, leftW); px < l1; px++ {
@@ -500,18 +404,13 @@ func fillGradientRoundedRect(dst *image.RGBA, x, y, w, h, r float64, c0, c1 colo
 		if cutX == 0 {
 			continue
 		}
-		m0, m1 := max(px0, leftW), min(px1, midXEnd)
-		if m0 < m1 {
-			a := mRow[leftW]
-			if a == 0xff {
+		if m0, m1 := max(px0, leftW), min(px1, midXEnd); m0 < m1 {
+			if a := mRow[leftW]; a == 0xff {
 				_ = dRow[(dxBase+m1-1)*4+3]
 				for px := m0; px < m1; px++ {
 					t := float64(px)*invW + ty
 					di := (dxBase + px) * 4
-					dRow[di] = uint8(r0 + dr*t)
-					dRow[di+1] = uint8(g0 + dg*t)
-					dRow[di+2] = uint8(b0 + dbCol*t)
-					dRow[di+3] = 0xff
+					dRow[di], dRow[di+1], dRow[di+2], dRow[di+3] = uint8(r0+dr*t), uint8(g0+dg*t), uint8(b0+dbCol*t), 0xff
 				}
 			} else if a != 0 {
 				for px := m0; px < m1; px++ {
@@ -526,54 +425,37 @@ func fillGradientRoundedRect(dst *image.RGBA, x, y, w, h, r float64, c0, c1 colo
 }
 
 func strokeRoundedRect(dst *image.RGBA, x, y, w, h, r, sw float64, col color.RGBA) {
-	if w <= 0 || h <= 0 || sw <= 0 || col.A == 0 {
-		return
+	if w > 0 && h > 0 && sw > 0 && col.A != 0 {
+		drawUniformRoundedRect(dst, x, y, w, h, r, sw, col, true)
 	}
-	drawUniformRoundedRect(dst, x, y, w, h, r, sw, col, true)
 }
 
-func addRoundedRectPath(ras *vector.Rasterizer, x, y, w, h, r float32) {
-	if r > w/2 {
-		r = w / 2
-	}
-	if r > h/2 {
-		r = h / 2
-	}
-	const k = float32(0.55228475)
-	c := r * k
-	ras.MoveTo(x+r, y)
-	ras.LineTo(x+w-r, y)
-	ras.CubeTo(x+w-r+c, y, x+w, y+r-c, x+w, y+r)
-	ras.LineTo(x+w, y+h-r)
-	ras.CubeTo(x+w, y+h-r+c, x+w-r+c, y+h, x+w-r, y+h)
-	ras.LineTo(x+r, y+h)
-	ras.CubeTo(x+r-c, y+h, x, y+h-r+c, x, y+h-r)
-	ras.LineTo(x, y+r)
-	ras.CubeTo(x, y+r-c, x+r-c, y, x+r, y)
-	ras.ClosePath()
-}
-
-func addRoundedRectPathCCW(ras *vector.Rasterizer, x, y, w, h, r float32) {
+func addRoundedRectPath(ras *vector.Rasterizer, x, y, w, h, r float32, ccw bool) {
 	if w <= 0 || h <= 0 {
 		return
 	}
-	if r > w/2 {
-		r = w / 2
-	}
-	if r > h/2 {
-		r = h / 2
-	}
-	const k = float32(0.55228475)
-	c := r * k
+	r = min(r, min(w/2, h/2))
+	c := r * 0.55228475
 	ras.MoveTo(x+r, y)
-	ras.CubeTo(x+r-c, y, x, y+r-c, x, y+r)
-	ras.LineTo(x, y+h-r)
-	ras.CubeTo(x, y+h-r+c, x+r-c, y+h, x+r, y+h)
-	ras.LineTo(x+w-r, y+h)
-	ras.CubeTo(x+w-r+c, y+h, x+w, y+h-r+c, x+w, y+h-r)
-	ras.LineTo(x+w, y+r)
-	ras.CubeTo(x+w, y+r-c, x+w-r+c, y, x+w-r, y)
-	ras.LineTo(x+r, y)
+	if !ccw {
+		ras.LineTo(x+w-r, y)
+		ras.CubeTo(x+w-r+c, y, x+w, y+r-c, x+w, y+r)
+		ras.LineTo(x+w, y+h-r)
+		ras.CubeTo(x+w, y+h-r+c, x+w-r+c, y+h, x+w-r, y+h)
+		ras.LineTo(x+r, y+h)
+		ras.CubeTo(x+r-c, y+h, x, y+h-r+c, x, y+h-r)
+		ras.LineTo(x, y+r)
+		ras.CubeTo(x, y+r-c, x+r-c, y, x+r, y)
+	} else {
+		ras.CubeTo(x+r-c, y, x, y+r-c, x, y+r)
+		ras.LineTo(x, y+h-r)
+		ras.CubeTo(x, y+h-r+c, x+r-c, y+h, x+r, y+h)
+		ras.LineTo(x+w-r, y+h)
+		ras.CubeTo(x+w-r+c, y+h, x+w, y+h-r+c, x+w, y+h-r)
+		ras.LineTo(x+w, y+r)
+		ras.CubeTo(x+w, y+r-c, x+w-r+c, y, x+w-r, y)
+		ras.LineTo(x+r, y)
+	}
 	ras.ClosePath()
 }
 
