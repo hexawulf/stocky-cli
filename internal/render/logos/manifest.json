@@ -1,0 +1,64 @@
+{
+  "logos": [
+    {
+      "artworkURL": "https://www.debian.org/logos/openlogo-nd.svg",
+      "badge": "light",
+      "brand": "Debian",
+      "height": 1024,
+      "id": "debian",
+      "licence": "CC-BY-SA-3.0 OR LGPL-3.0-or-later",
+      "owner": "Software in the Public Interest, Inc.",
+      "pngSHA256": "7bc09566fa4f1cca90b11fc8073e790561016384625af45bfdd43a265dd8fc1e",
+      "policyURL": "https://www.debian.org/trademark",
+      "retrieved": "2026-12-07",
+      "srcSHA256": "89a3ca1a1bc91610edcc637457e7275a159309f4621829b2a0170e28970cac20",
+      "variant": "full-color-symbol",
+      "width": 822
+    },
+    {
+      "artworkURL": "https://www.gentoo.org/assets/img/logo/gentoo-signet.svg",
+      "badge": "dark",
+      "brand": "Gentoo",
+      "height": 512,
+      "id": "gentoo",
+      "licence": "CC-BY-SA-2.5 / CC-BY-SA-4.0",
+      "owner": "Gentoo Foundation, Inc. & Förderverein Gentoo e.V.",
+      "pngSHA256": "5260010705c22ceb5ba3aa1b5cb63c76ba34b79ad1d1a79ff215ddfc43291b31",
+      "policyURL": "https://www.gentoo.org/inside-gentoo/foundation/name-logo-guidelines.html",
+      "retrieved": "2026-12-07",
+      "srcSHA256": "a6ee658fe701dc7efa42fc88644b02a9d188db49aded0784c4db1940583362f8",
+      "variant": "full-color-symbol",
+      "width": 512
+    },
+    {
+      "artworkURL": "https://raw.githubusercontent.com/garrett/Tux/main/tux.svg",
+      "badge": "light",
+      "brand": "Linux",
+      "height": 512,
+      "id": "linux",
+      "licence": "CC0-1.0 (vector) / Larry Ewing permission (attribution)",
+      "owner": "Larry Ewing (1996); Garrett LeSage & IFo Hancroft (vector)",
+      "pngSHA256": "037e860deb5a7970436f27fb73be6224b5be67ec6929f58b56f3bfa996a26505",
+      "policyURL": "https://www.linuxfoundation.org/legal/the-linux-mark",
+      "retrieved": "2026-12-07",
+      "srcSHA256": "a31038faddfc457ada7948ab18c5cd8bad68863f5520144d5cbed5acb84f7b33",
+      "variant": "full-color-symbol",
+      "width": 420
+    },
+    {
+      "artworkURL": "https://brand.nixos.org/logos/nixos-logomark-white-flat-recommended.svg",
+      "badge": "none",
+      "brand": "NixOS",
+      "height": 951,
+      "id": "nixos",
+      "licence": "CC-BY-4.0",
+      "owner": "NixOS Project / NixOS Foundation",
+      "pngSHA256": "9ce96cf23ee02efb70c90a874e96d74d1cc10de59d7379c9db1bb35dc275d9bb",
+      "policyURL": "https://raw.githubusercontent.com/NixOS/branding/main/README.md",
+      "retrieved": "2026-12-07",
+      "srcSHA256": "58d2c9784aba95b82e24bc236b6394ca0ae1ca7865ee0b6cb3efcda48684df38",
+      "variant": "monochrome-white",
+      "width": 1024
+    }
+  ]
+}
