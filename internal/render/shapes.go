@@ -55,29 +55,43 @@ func fillBackground(dst *image.RGBA, th Theme, accent color.RGBA, seedStr string
 		}
 	}
 
-	// Precompute 1D trig tables: O(W+H) trig calls instead of O(W*H).
-	sinX := make([]float64, w)
-	sinDX := make([]float64, w)
-	cosDX := make([]float64, w)
+	// Precompute packed 1D trig and gradient tables: O(W+H) trig calls instead of O(W*H),
+	// single sequential stream per row to minimize cache misses and bounds checks.
+	type bgX struct {
+		sinX, sinDX, cosDX, gx float64
+	}
+	xTab := make([]bgX, w)
 	for x := 0; x < w; x++ {
 		nx := float64(x) * invW
-		sinX[x] = math.Sin(nx*freqX + phase)
 		ax := nx*3.2*math.Pi + phase*0.7
-		sinDX[x], cosDX[x] = math.Sincos(ax)
+		sdx, cdx := math.Sincos(ax)
+		xTab[x] = bgX{
+			sinX:  math.Sin(nx*freqX + phase),
+			sinDX: sdx,
+			cosDX: cdx,
+			gx:    0.5 * nx,
+		}
 	}
-	cosY := make([]float64, h)
-	sinDY := make([]float64, h)
-	cosDY := make([]float64, h)
+	type bgY struct {
+		cy4, sdy18, cdy18, nyHalf float64
+	}
+	yTab := make([]bgY, h)
 	for y := 0; y < h; y++ {
 		ny := float64(y) * invH
-		cosY[y] = math.Cos(ny * freqY)
 		ay := ny * 3.2 * math.Pi
-		sinDY[y], cosDY[y] = math.Sincos(ay)
+		sdy, cdy := math.Sincos(ay)
+		yTab[y] = bgY{
+			cy4:    math.Cos(ny*freqY) * 4.0,
+			sdy18:  sdy * 1.8,
+			cdy18:  cdy * 1.8,
+			nyHalf: 0.5 * ny,
+		}
 	}
 
 	bR, bG, bB := float64(base.R), float64(base.G), float64(base.B)
 	dR, dG, dB := float64(alt.R)-bR, float64(alt.G)-bG, float64(alt.B)-bB
 	cR, cG, cB := float64(cCol.R), float64(cCol.G), float64(cCol.B)
+	const invBand = 1.0 / 0.032
 
 	workers := runtime.GOMAXPROCS(0)
 	if workers > 8 {
@@ -98,33 +112,34 @@ func fillBackground(dst *image.RGBA, th Theme, accent color.RGBA, seedStr string
 		go func(startY, endY int) {
 			defer wg.Done()
 			for y := startY; y < endY; y++ {
-				ny := float64(y) * invH
-				cy := cosY[y]
-				sdy, cdy := sinDY[y], cosDY[y]
-				rowOff := y * dst.Stride
-				pix := dst.Pix
-				for x := 0; x < w; x++ {
-					g := 0.5 * (float64(x)*invW + ny)
+				yt := yTab[y]
+				cy4, sdy18, cdy18, nyHalf := yt.cy4, yt.sdy18, yt.cdy18, yt.nyHalf
+				row := dst.Pix[y*dst.Stride : y*dst.Stride+w*4]
+				_ = row[len(row)-1]
+				di := 0
+				for x := 0; x < len(xTab); x++ {
+					xt := xTab[x]
+					g := xt.gx + nyHalf
 					r := bR + dR*g
 					gr := bG + dG*g
 					bl := bB + dB*g
-
-					v := sinX[x]*cy + 0.45*(sinDX[x]*cdy+cosDX[x]*sdy)
-					fv := v*4.0 + 8.0
+					fv := xt.sinX*cy4 + xt.sinDX*cdy18 + xt.cosDX*sdy18 + 8.0
 					frac := fv - float64(int(fv))
-					bands := math.Abs(frac - 0.5)
+					bands := frac - 0.5
+					if bands < 0 {
+						bands = -bands
+					}
 					if bands < 0.032 {
-						blend := 1.0 - bands*(1.0/0.032)
+						blend := 1.0 - bands*invBand
 						r += (cR - r) * blend
 						gr += (cG - gr) * blend
 						bl += (cB - bl) * blend
 					}
-
-					i := rowOff + x*4
-					pix[i] = uint8(r)
-					pix[i+1] = uint8(gr)
-					pix[i+2] = uint8(bl)
-					pix[i+3] = 0xff
+					row[di] = uint8(r)
+					row[di+1] = uint8(gr)
+					row[di+2] = uint8(bl)
+					row[di+3] = 0xff
+					di += 4
 				}
 			}
 		}(y0, y1)
