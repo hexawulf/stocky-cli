@@ -43,12 +43,6 @@ func (r Rect) Right() float64 { return r.X + r.W }
 // Bottom returns Y + H.
 func (r Rect) Bottom() float64 { return r.Y + r.H }
 
-// Overlaps reports whether two rectangles overlap strictly in area.
-func (r Rect) Overlaps(o Rect) bool {
-	const eps = 0.01
-	return r.X+eps < o.Right() && o.X+eps < r.Right() && r.Y+eps < o.Bottom() && o.Y+eps < r.Bottom()
-}
-
 // SpecItem is one key/value cell in the spec grid.
 type SpecItem struct {
 	Key        string
