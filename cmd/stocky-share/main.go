@@ -53,12 +53,9 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("stocky-share serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	listen := envOr("STOCKY_SHARE_LISTEN", "127.0.0.1:5061")
-	dataDir := envOr("STOCKY_SHARE_DATA_DIR", "./data")
-	publicURL := envOr("STOCKY_SHARE_PUBLIC_URL", share.DefaultPublicURL)
-	trustProxy := envOr("STOCKY_SHARE_TRUST_PROXY", "127.0.0.1")
-	minFreeStr := envOr("STOCKY_SHARE_MIN_FREE", "5GiB")
-	maxStoreStr := envOr("STOCKY_SHARE_MAX_STORE", "20GiB")
+	listen, dataDir := envOr("STOCKY_SHARE_LISTEN", "127.0.0.1:5061"), envOr("STOCKY_SHARE_DATA_DIR", "./data")
+	publicURL, trustProxy := envOr("STOCKY_SHARE_PUBLIC_URL", share.DefaultPublicURL), envOr("STOCKY_SHARE_TRUST_PROXY", "127.0.0.1")
+	minFreeStr, maxStoreStr := envOr("STOCKY_SHARE_MIN_FREE", "5GiB"), envOr("STOCKY_SHARE_MAX_STORE", "20GiB")
 	devStatic := envOr("STOCKY_SHARE_DEV_STATIC", "")
 
 	fs.StringVar(&listen, "listen", listen, "TCP address to listen on")
@@ -274,31 +271,19 @@ func parseByteSize(s string) (uint64, error) {
 	if s == "" || s == "0" {
 		return 0, nil
 	}
-	type unit struct {
-		suffix string
-		mult   uint64
-	}
-	units := []unit{
-		{"GiB", 1 << 30},
-		{"MiB", 1 << 20},
-		{"KiB", 1 << 10},
-		{"GB", 1000 * 1000 * 1000},
-		{"MB", 1000 * 1000},
-		{"KB", 1000},
-		{"G", 1 << 30},
-		{"M", 1 << 20},
-		{"K", 1 << 10},
-		{"B", 1},
+	units := []struct {
+		s string
+		m uint64
+	}{
+		{"gib", 1 << 30}, {"mib", 1 << 20}, {"kib", 1 << 10},
+		{"gb", 1_000_000_000}, {"mb", 1_000_000}, {"kb", 1_000},
+		{"g", 1 << 30}, {"m", 1 << 20}, {"k", 1 << 10}, {"b", 1},
 	}
 	low := strings.ToLower(s)
 	for _, u := range units {
-		if strings.HasSuffix(low, strings.ToLower(u.suffix)) {
-			num := strings.TrimSpace(s[:len(s)-len(u.suffix)])
-			v, err := strconv.ParseUint(num, 10, 64)
-			if err != nil {
-				return 0, err
-			}
-			return v * u.mult, nil
+		if strings.HasSuffix(low, u.s) {
+			v, err := strconv.ParseUint(strings.TrimSpace(s[:len(s)-len(u.s)]), 10, 64)
+			return v * u.m, err
 		}
 	}
 	return strconv.ParseUint(s, 10, 64)

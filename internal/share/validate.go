@@ -155,27 +155,24 @@ func ValidateOptions(in Options, version string) (Options, render.Options, int, 
 		}
 	}
 
-	out.Title = strings.TrimSpace(out.Title)
-	if utf8.RuneCountInString(out.Title) > MaxTitleRunes {
-		return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", fmt.Sprintf("title exceeds %d characters", MaxTitleRunes), "options.title")
+	for _, tf := range []struct {
+		name, val string
+		maxRunes  int
+	}{
+		{"options.title", strings.TrimSpace(out.Title), MaxTitleRunes},
+		{"options.footer", strings.TrimSpace(out.Footer), MaxFooterRunes},
+	} {
+		if utf8.RuneCountInString(tf.val) > tf.maxRunes {
+			return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", fmt.Sprintf("%s exceeds %d characters", tf.name, tf.maxRunes), tf.name)
+		}
+		if err := privacy.ValidateString(tf.name, tf.val); err != nil {
+			return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "privacy_violation", "field failed privacy validation", tf.name)
+		}
+		if err := ValidateNoURLOrDomain(tf.val); err != nil {
+			return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", "must not contain URLs or domain names", tf.name)
+		}
 	}
-	if err := privacy.ValidateString("options.title", out.Title); err != nil {
-		return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "privacy_violation", "field failed privacy validation", "options.title")
-	}
-	if err := ValidateNoURLOrDomain(out.Title); err != nil {
-		return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", "title must not contain URLs or domain names", "options.title")
-	}
-
-	out.Footer = strings.TrimSpace(out.Footer)
-	if utf8.RuneCountInString(out.Footer) > MaxFooterRunes {
-		return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", fmt.Sprintf("footer exceeds %d characters", MaxFooterRunes), "options.footer")
-	}
-	if err := privacy.ValidateString("options.footer", out.Footer); err != nil {
-		return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "privacy_violation", "field failed privacy validation", "options.footer")
-	}
-	if err := ValidateNoURLOrDomain(out.Footer); err != nil {
-		return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", "footer must not contain URLs or domain names", "options.footer")
-	}
+	out.Title, out.Footer = strings.TrimSpace(out.Title), strings.TrimSpace(out.Footer)
 
 	hideSet, hideClean, apiErr := validateFieldList("options.hide", out.Hide)
 	if apiErr != nil {
