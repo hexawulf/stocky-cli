@@ -46,6 +46,7 @@ func TestSharePageContractAndNoInlineCode(t *testing.T) {
 		`Erling Wulf Weinreich (0xWulf)`,
 		`href="/privacy/">Privacy</a>`,
 		`href="/status/">Server status</a>`,
+		`https://github.com/hexawulf/stocky-cli/blob/main/docs/LOGOS.md`,
 	}
 	for _, want := range required {
 		if !strings.Contains(html, want) {

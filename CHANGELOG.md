@@ -9,6 +9,21 @@ GitHub Release notes.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-07
+
+Official operating system logomarks in the card's left emblem tile for every brand cleared by a fail-closed trademark and artwork licence audit, plus reproducible landing-page gallery generation.
+
+### Added
+- **Licence-verified OS logomarks (`internal/render/logos`):** Embeds verified official RGBA PNG logomarks (`debian`, `gentoo`, `linux` / Tux, and `nixos`) with a provenance `manifest.json` and lazy concurrent-safe decoding (`For(osID)`). Exact `os.id` match only (`os.idLike` never selects a distro logo); unknown Linux falls back to Tux; excluded and unknown non-Linux OSes keep the typographic text tile unchanged; `--logo FILE` continues to override everything locally.
+- **Emblem layout & WCAG 1.4.11 contrast:** Renders built-in marks unmodified in the upper ~60 % of the tile (using neutral light/dark badges where needed so every mark achieves ≥ 3:1 contrast across all 4 themes without recolouring) with a `<Brand> <version>` pill below and the unchanged architecture caption at the bottom.
+- **Deterministic asset pipeline (`scripts/build-logos.sh`, `assets/logos/`):** Commits unmodified upstream SVG sources (byte-preserved via `.gitattributes`), full artwork licence texts (`assets/logos/LICENSES/`), and a digest-pinned Alpine (`rsvg-convert` + `oxipng`) rasteriser verified byte-identical across repeated runs.
+- **Compliance & attribution:** Added [docs/LOGOS.md](docs/LOGOS.md) (per-OS licence audit for all 20 known IDs) and [NOTICE](NOTICE) (trademark disclaimers and artwork attributions), packaged into every `stocky` and `stocky-share` release archive and pinned in `TestReleaseContract`.
+- **Reproducible site gallery (`gallery -site DIR`):** Extended `internal/render/cmd/gallery` to generate the 1200 px hero and 640 px thumbnails deterministically alongside `docs/screenshots/`, updating card footers to `stocky-cli 1.1.0`.
+
+### Changed
+- Shared card HTML pages rendered by `stocky-share` now include a one-line OS logo trademark notice in the footer linking to `docs/LOGOS.md`.
+- Regenerated `testdata/golden/vps-paper-wide.png` (Debian fixture) and `docs/screenshots/` for `1.1.0`.
+
 ## [1.0.0] - 2026-12-07
 
 First stable release of `stocky-cli`, locking the public contracts (`stocky.card/1`, `stocky.share/1`, `/api/v1/`, and CLI flags/exit codes) and adding unlisted link sharing on `linux-machine.com`.
