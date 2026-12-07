@@ -145,9 +145,12 @@ func drawEmblem(dst *image.RGBA, l *Layout, z, zz func(float64) float64) {
 	ringCol := premulAlpha(l.OnAccent, 42)
 	strokeRoundedRect(dst, z(er.X)+zz(12), z(er.Y)+zz(12), z(er.W)-zz(24), z(er.H)-zz(24), zz(10), math.Max(1, float64(l.Scale)), ringCol)
 
-	if l.Logo != nil {
+	switch {
+	case l.Logo != nil:
 		drawLogoScaled(dst, l.Logo, z(er.X)+zz(24), z(er.Y)+zz(24), z(er.W)-zz(48), z(er.H)-zz(68))
-	} else {
+	case l.BuiltInLogo != nil:
+		drawBuiltInEmblem(dst, l, z, zz)
+	default:
 		// Centered typographic OS wordmark + version pill.
 		ww := measureWidth(FontSansBold, z(l.EmblemWordSz), l.EmblemWord)
 		wx := z(er.X) + (z(er.W)-ww)/2
@@ -155,15 +158,7 @@ func drawEmblem(dst *image.RGBA, l *Layout, z, zz func(float64) float64) {
 		drawText(dst, FontSansBold, z(l.EmblemWordSz), wx, wy, l.OnAccent, l.EmblemWord)
 
 		if l.EmblemSub != "" {
-			sw := measureWidth(FontMonoRegular, z(l.EmblemSubSz), l.EmblemSub)
-			sx := z(er.X) + (z(er.W)-sw)/2
-			sy := wy + zz(32)
-			pillBg := premulAlpha(color.RGBA{R: 0, G: 0, B: 0, A: 255}, 56)
-			if l.OnAccent.R < 50 {
-				pillBg = premulAlpha(color.RGBA{R: 255, G: 255, B: 255, A: 255}, 72)
-			}
-			fillRoundedRect(dst, sx-zz(12), sy-zz(16), sw+zz(24), zz(24), zz(12), pillBg)
-			drawText(dst, FontMonoRegular, z(l.EmblemSubSz), sx, sy, l.OnAccent, l.EmblemSub)
+			drawEmblemPill(dst, l, z, zz, wy+zz(32))
 		}
 	}
 
@@ -176,6 +171,66 @@ func drawEmblem(dst *image.RGBA, l *Layout, z, zz func(float64) float64) {
 		ay := z(er.Bottom()) - zz(20)
 		drawText(dst, FontMonoMedium, z(l.EmblemArchSz), ax, ay, premulAlpha(l.OnAccent, 220), l.EmblemArch)
 	}
+}
+
+func drawBuiltInEmblem(dst *image.RGBA, l *Layout, z, zz func(float64) float64) {
+	er := l.EmblemBox
+	padX := zz(24)
+	innerW := z(er.W) - 2*padX
+	ruleY := z(er.Bottom()) - zz(16)
+	if l.EmblemArch != "" {
+		ruleY = z(er.Bottom()) - zz(42)
+	}
+
+	markTop := z(er.Y) + zz(22)
+	markBottom := ruleY - zz(14)
+	pillBaseY := 0.0
+	if l.EmblemSub != "" {
+		pillH := zz(24)
+		pillTop := ruleY - zz(12) - pillH
+		pillBaseY = pillTop + zz(16)
+		markBottom = pillTop - zz(12)
+	}
+
+	availH := math.Max(zz(48), markBottom-markTop)
+	markH := math.Min(availH, z(er.H)*0.60)
+	markY := markTop + (availH-markH)/2
+
+	switch l.BuiltInLogoBadge {
+	case "light", "dark":
+		side := math.Min(innerW*0.84, markH)
+		bx := z(er.X) + (z(er.W)-side)/2
+		by := markTop + (availH-side)/2
+		badgeBg := color.RGBA{R: 248, G: 250, B: 252, A: 255}
+		badgeBorder := color.RGBA{R: 203, G: 213, B: 225, A: 255}
+		if l.BuiltInLogoBadge == "dark" {
+			badgeBg = color.RGBA{R: 15, G: 23, B: 42, A: 255}
+			badgeBorder = color.RGBA{R: 51, G: 65, B: 85, A: 255}
+		}
+		rad := side * 0.16
+		fillRoundedRect(dst, bx, by, side, side, rad, badgeBg)
+		strokeRoundedRect(dst, bx, by, side, side, rad, math.Max(1, float64(l.Scale)), badgeBorder)
+		clearPad := side * 0.15
+		drawLogoScaled(dst, l.BuiltInLogo, bx+clearPad, by+clearPad, side-2*clearPad, side-2*clearPad)
+	default:
+		drawLogoScaled(dst, l.BuiltInLogo, z(er.X)+padX, markY, innerW, markH)
+	}
+
+	if l.EmblemSub != "" {
+		drawEmblemPill(dst, l, z, zz, pillBaseY)
+	}
+}
+
+func drawEmblemPill(dst *image.RGBA, l *Layout, z, zz func(float64) float64, sy float64) {
+	er := l.EmblemBox
+	sw := measureWidth(FontMonoRegular, z(l.EmblemSubSz), l.EmblemSub)
+	sx := z(er.X) + (z(er.W)-sw)/2
+	pillBg := premulAlpha(color.RGBA{R: 0, G: 0, B: 0, A: 255}, 56)
+	if l.OnAccent.R < 50 {
+		pillBg = premulAlpha(color.RGBA{R: 255, G: 255, B: 255, A: 255}, 72)
+	}
+	fillRoundedRect(dst, sx-zz(12), sy-zz(16), sw+zz(24), zz(24), zz(12), pillBg)
+	drawText(dst, FontMonoRegular, z(l.EmblemSubSz), sx, sy, l.OnAccent, l.EmblemSub)
 }
 
 func drawLogoScaled(dst *image.RGBA, logo image.Image, x, y, maxW, maxH float64) {
