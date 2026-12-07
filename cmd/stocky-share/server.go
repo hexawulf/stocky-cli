@@ -61,10 +61,14 @@ func NewServer(cfg ServerConfig) *Server {
 		cfg.LogWriter = io.Discard
 	}
 	return &Server{
-		store: cfg.Store, limiter: cfg.Limiter,
+		store:      cfg.Store,
+		limiter:    cfg.Limiter,
 		publicURL:  cmp.Or(strings.TrimRight(cfg.PublicURL, "/"), share.DefaultPublicURL),
-		trustProxy: cfg.TrustProxy, version: cmp.Or(cfg.Version, version),
-		devStatic: cfg.DevStatic, renderSem: make(chan struct{}, conc), logW: cfg.LogWriter,
+		trustProxy: cfg.TrustProxy,
+		version:    cmp.Or(cfg.Version, version),
+		devStatic:  cfg.DevStatic,
+		renderSem:  make(chan struct{}, conc),
+		logW:       cfg.LogWriter,
 	}
 }
 
@@ -300,13 +304,15 @@ func (s *Server) handleDevCard(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Robots-Tag", "noindex")
 	w.Header().Set("Content-Security-Policy", devCSP)
-	cc, ct, ext := "public, max-age=300", "text/html; charset=utf-8", ".html"
 	if isPNG {
-		cc, ct, ext = "public, max-age=3600", "image/png", ".png"
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Header().Set("Content-Type", "image/png")
+		serveFileOr404(w, r, s.store.CDir(), id+".png")
+		return
 	}
-	w.Header().Set("Cache-Control", cc)
-	w.Header().Set("Content-Type", ct)
-	serveFileOr404(w, r, s.store.CDir(), id+ext)
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	serveFileOr404(w, r, s.store.CDir(), id+".html")
 }
 
 func serveFileOr404(w http.ResponseWriter, r *http.Request, rootDir, name string) {

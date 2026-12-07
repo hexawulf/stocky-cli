@@ -59,7 +59,8 @@ func OpenStore(cfg StoreConfig) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve data-dir: %w", err)
 	}
-	cDir, metaDir := filepath.Join(abs, "c"), filepath.Join(abs, "meta")
+	cDir := filepath.Join(abs, "c")
+	metaDir := filepath.Join(abs, "meta")
 	for _, d := range []string{abs, cDir, metaDir} {
 		if err := os.MkdirAll(d, 0o750); err != nil {
 			return nil, fmt.Errorf("create store dir %s: %w", d, err)
@@ -69,7 +70,14 @@ func OpenStore(cfg StoreConfig) (*Store, error) {
 	if fn == nil {
 		fn = defaultFreeBytes
 	}
-	s := &Store{root: abs, cDir: cDir, metaDir: metaDir, minFree: cfg.MinFree, maxStore: cfg.MaxStore, freeBytesFn: fn}
+	s := &Store{
+		root:        abs,
+		cDir:        cDir,
+		metaDir:     metaDir,
+		minFree:     cfg.MinFree,
+		maxStore:    cfg.MaxStore,
+		freeBytesFn: fn,
+	}
 	if err := s.measure(); err != nil {
 		return nil, err
 	}
@@ -301,9 +309,16 @@ func (s *Store) Stats() (StoreStats, error) {
 		return StoreStats{}, err
 	}
 	s.mu.Lock()
-	cards, total := s.cardCount, s.totalBytes
+	cards := s.cardCount
+	total := s.totalBytes
 	s.mu.Unlock()
-	return StoreStats{Cards: cards, TotalBytes: total, FreeBytes: free, MinFree: s.minFree, MaxStore: s.maxStore}, nil
+	return StoreStats{
+		Cards:      cards,
+		TotalBytes: total,
+		FreeBytes:  free,
+		MinFree:    s.minFree,
+		MaxStore:   s.maxStore,
+	}, nil
 }
 
 func writeAtomicSync(dir, dst string, data []byte, perm os.FileMode) error {

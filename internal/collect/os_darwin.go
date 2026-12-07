@@ -44,7 +44,13 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 			if ver != "" {
 				pretty = "macOS " + ver
 			}
-			snap.OS = &snapshot.OSInfo{Name: "macOS", Version: ver, ID: "macos", Pretty: pretty, Kernel: kern}
+			snap.OS = &snapshot.OSInfo{
+				Name:    "macOS",
+				Version: ver,
+				ID:      "macos",
+				Pretty:  pretty,
+				Kernel:  kern,
+			}
 			return true
 		}},
 		{"virtualization", func(_ context.Context) bool {
@@ -71,7 +77,12 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 			if brand == "" && logi == 0 {
 				return false
 			}
-			snap.CPUSummary = &snapshot.CPUInfo{Model: brand, PhysicalCores: int(phys), LogicalCores: int(logi), MaxMHz: int(freq / 1_000_000)}
+			snap.CPUSummary = &snapshot.CPUInfo{
+				Model:         brand,
+				PhysicalCores: int(phys),
+				LogicalCores:  int(logi),
+				MaxMHz:        int(freq / 1_000_000),
+			}
 			return true
 		}},
 		{"gpu+display", func(cctx context.Context) bool {
@@ -100,7 +111,8 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 			}
 			mi := &snapshot.MemoryInfo{TotalBytes: total, UsedBytes: used}
 			if sw, serr := mem.SwapMemoryWithContext(cctx); serr == nil && sw != nil {
-				mi.SwapTotalBytes, mi.SwapUsedBytes = sw.Total, sw.Used
+				mi.SwapTotalBytes = sw.Total
+				mi.SwapUsedBytes = sw.Used
 			}
 			snap.MemorySummary = mi
 			return true
@@ -110,7 +122,12 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 			if err != nil || u == nil || u.Total == 0 {
 				return false
 			}
-			snap.Disk = &snapshot.DiskInfo{Mount: "/", TotalBytes: u.Total, UsedBytes: u.Used, FSType: u.Fstype}
+			snap.Disk = &snapshot.DiskInfo{
+				Mount:      "/",
+				TotalBytes: u.Total,
+				UsedBytes:  u.Used,
+				FSType:     u.Fstype,
+			}
 			return true
 		}},
 		{"packages", func(_ context.Context) bool {
@@ -119,7 +136,11 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 		}},
 		{"load", func(cctx context.Context) bool {
 			if avg, err := load.AvgWithContext(cctx); err == nil && avg != nil {
-				snap.Load = []float64{math.Round(avg.Load1*100) / 100, math.Round(avg.Load5*100) / 100, math.Round(avg.Load15*100) / 100}
+				snap.Load = []float64{
+					math.Round(avg.Load1*100) / 100,
+					math.Round(avg.Load5*100) / 100,
+					math.Round(avg.Load15*100) / 100,
+				}
 				return true
 			}
 			return false
