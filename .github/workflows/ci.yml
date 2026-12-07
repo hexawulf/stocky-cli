@@ -57,14 +57,19 @@ jobs:
           go-version-file: go.mod
       - name: Race-enabled unit, layout, golden and contract tests
         run: go test -race -count=1 -v ./...
-      - name: Fuzz smoke (30s total across privacy and snapshot parsers)
+      - name: Fuzz smoke (privacy, snapshot, and share parsers)
         run: |
-          go test -run '^$' -fuzz '^FuzzClean$' -fuzztime 15s ./internal/privacy
-          go test -run '^$' -fuzz '^FuzzParse$' -fuzztime 15s ./internal/snapshot
-      - name: Cross-compile all 9 targets (CGO_ENABLED=0)
+          go test -run '^$' -fuzz '^FuzzClean$' -fuzztime 10s ./internal/privacy
+          go test -run '^$' -fuzz '^FuzzParse$' -fuzztime 10s ./internal/snapshot
+          go test -run '^$' -fuzz '^FuzzValidID$' -fuzztime 5s ./internal/share
+          go test -run '^$' -fuzz '^FuzzDecodeShareRequest$' -fuzztime 5s ./internal/share
+      - name: Cross-compile all targets (CGO_ENABLED=0)
         run: make dist
-      - name: Black-box E2E against built linux/amd64 binary
-        run: STOCKY_BIN="$PWD/dist/stocky-linux-amd64" go test -count=1 -run 'TestE2ECLI' -v ./cmd/stocky
+      - name: Black-box E2E against built linux/amd64 binaries
+        run: |
+          STOCKY_BIN="$PWD/dist/stocky-linux-amd64" \
+          STOCKY_SHARE_BIN="$PWD/dist/stocky-share-linux-amd64" \
+          go test -count=1 -run 'TestE2ECLI|TestE2EShare' -v ./cmd/stocky
       - name: SBOM dry run (same syft version as release)
         run: go run github.com/anchore/syft/cmd/syft@v1.57.2 dist/stocky-linux-amd64 -o cyclonedx-json=/tmp/sbom.cdx.json
 
@@ -120,6 +125,15 @@ jobs:
           print(f"verified PNG {w}x{h}")
           assert (w, h) == (2400, 1260), f"unexpected size {w}x{h}"
           '
+      - name: Share E2E (linux and macOS) and client unit tests (Windows)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            go test -count=1 -run 'TestShareFlagRulesAndHelpAttribution|TestShareStateFileAndList|TestShareClientHTTPErrors' -v ./cmd/stocky
+          else
+            go test -count=1 -run 'TestE2EShare' -v ./cmd/stocky
+          fi
       - name: Installer (offline file:// mirror test + live dry run)
         if: runner.os != 'Windows'
         shell: bash
@@ -127,6 +141,18 @@ jobs:
           set -euo pipefail
           go test -count=1 -run TestInstallScript -v .
           sh install.sh --dry-run --dir "${RUNNER_TEMP}/stocky-bin"
+      - name: Windows installer (PSScriptAnalyzer, Pester mirror test, live dry run)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.23.0 -Force -Scope CurrentUser
+          Import-Module PSScriptAnalyzer -RequiredVersion 1.23.0
+          Invoke-ScriptAnalyzer -Path install.ps1 -Severity Error,Warning -EnableExit
+          Install-Module -Name Pester -RequiredVersion 5.7.1 -Force -Scope CurrentUser -SkipPublisherCheck
+          Import-Module Pester -RequiredVersion 5.7.1
+          Invoke-Pester -Path install_ps1_test.ps1 -CI
+          ./install.ps1 -DryRun -Dir "$env:RUNNER_TEMP\stocky-bin"
       - name: Upload runner card and snapshot
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

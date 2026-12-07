@@ -9,8 +9,16 @@ GitHub Release notes.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-07
+
+First stable release of `stocky-cli`, locking the public contracts (`stocky.card/1`, `stocky.share/1`, `/api/v1/`, and CLI flags/exit codes) and adding unlisted link sharing on `linux-machine.com`.
+
 ### Added
-- `install.sh`: `curl -fsSL https://raw.githubusercontent.com/hexawulf/stocky-cli/main/install.sh | sh` installs the latest release for Linux and macOS. POSIX `sh` with `curl` or `wget`; always verifies `SHA256SUMS`, optionally the GitHub build attestation (`STOCKY_VERIFY_ATTESTATION=1`); `--version`, `--dir`, `--dry-run`. Tested offline in CI on Linux and macOS runners and linted with shellcheck.
+- **Card sharing (`stocky share` & `stocky card --share`):** Upload a privacy-validated `stocky.card/1` snapshot (never a PNG, never hostname, never `--logo`) to receive a public, unlisted `https://linux-machine.com/c/<id>` link with Open Graph previews, "Copy link", and "Download PNG". Includes interactive `[y/N]` consent (`--yes` required on non-TTY), `--copy` clipboard support (`wl-copy`, `xclip`, `xsel`, `pbcopy`, `clip.exe`, OSC 52), local `0600` share state (`--list`, `--delete <id|url> [--token T]`), and exit code `6` for share service errors.
+- **Self-hostable share server (`cmd/stocky-share`, `internal/share`):** Stdlib-only HTTP service implementing `/api/v1/cards`, `/api/v1/cards/{id}`, `/api/v1/health`, and `admin ls|rm|stats`. Re-validates privacy fail-closed, drops hostnames, rejects URLs/domains in titles, footers and every displayed card string, enforces 64 KiB body caps, per-IP/global token-bucket rate limits, `min(NumCPU, 2)` render concurrency, 10 s request timeouts, storage guards (`--min-free`, `--max-store`), constant-time SHA-256 delete token verification, atomic `O_EXCL` file storage, zero-PII JSONL logs, and `html/template` share pages with zero inline CSS/JS.
+- **`install.sh` & `install.ps1`:** `curl -fsSL https://linux-machine.com/install.sh | sh` (Linux/macOS POSIX `sh`) and `irm https://linux-machine.com/install.ps1 | iex` (Windows PowerShell 5.1 & 7) install the latest release, always verifying `SHA256SUMS` and optionally the GitHub build attestation (`STOCKY_VERIFY_ATTESTATION=1`).
+- **Release & supply chain:** `make dist` and `release.yml` now build, package, SBOM-scan, checksum, and attest reproducible `stocky-share-<v>-linux-{amd64,arm64}.tar.gz` archives alongside the 9 `stocky` CLI targets.
+- **Documentation:** Added [docs/SHARE-API.md](docs/SHARE-API.md), [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md), [docs/security/SECURITY_REVIEW_1.0.0.md](docs/security/SECURITY_REVIEW_1.0.0.md), and expanded [SECURITY.md](SECURITY.md) with the share-service threat model.
 
 ## [0.1.0] - 2026-12-07
 

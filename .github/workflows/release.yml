@@ -55,12 +55,14 @@ jobs:
           makever="$(make -s print-version)"
           [ "$tag" = "$ver" ] || { echo "tag ${GITHUB_REF_NAME} != cmd/stocky version $ver"; exit 1; }
           [ "$tag" = "$makever" ] || { echo "tag ${GITHUB_REF_NAME} != Makefile VERSION $makever"; exit 1; }
-      - name: Build dist (all 9 targets, CGO_ENABLED=0, -trimpath)
+      - name: Build dist (all targets, CGO_ENABLED=0, -trimpath)
         run: make dist
-      - name: The built binary reports the tag version
+      - name: The built binaries report the tag version
         run: |
           out="$(dist/stocky-linux-amd64 version | head -n 1)"
-          [ "$out" = "stocky ${GITHUB_REF_NAME#v}" ] || { echo "binary says '$out'"; exit 1; }
+          [ "$out" = "stocky ${GITHUB_REF_NAME#v}" ] || { echo "stocky binary says '$out'"; exit 1; }
+          sout="$(dist/stocky-share-linux-amd64 version | head -n 1)"
+          [ "$sout" = "stocky-share ${GITHUB_REF_NAME#v}" ] || { echo "stocky-share binary says '$sout'"; exit 1; }
       - name: Reproducible build — build twice, compare sha256
         run: |
           cp dist/SHA256SUMS /tmp/sums1
@@ -68,8 +70,11 @@ jobs:
           make dist
           cp dist/SHA256SUMS /tmp/sums2
           diff /tmp/sums1 /tmp/sums2
-      - name: E2E suite against the built linux/amd64 binary
-        run: STOCKY_BIN="$PWD/dist/stocky-linux-amd64" go test -count=1 -run 'TestE2ECLI' -v ./cmd/stocky
+      - name: E2E suite against the built linux/amd64 binaries
+        run: |
+          STOCKY_BIN="$PWD/dist/stocky-linux-amd64" \
+          STOCKY_SHARE_BIN="$PWD/dist/stocky-share-linux-amd64" \
+          go test -count=1 -run 'TestE2ECLI|TestE2EShare' -v ./cmd/stocky
 
   publish:
     name: Publish (archives, SBOMs, SHA256SUMS, attestation, GitHub release)
@@ -117,6 +122,15 @@ jobs:
             cp README.md LICENSE "$dir/"
             cp internal/render/fonts/OFL.txt internal/render/fonts/OFL-Inter.txt internal/render/fonts/SOURCES.md "$dir/fonts/"
             (cd staging && zip -rq "../release/stocky-${ver}-${target}.zip" "stocky-${ver}-${target}")
+          done
+          for bin in dist/stocky-share-linux-amd64 dist/stocky-share-linux-arm64; do
+            target="$(basename "$bin" | sed 's/^stocky-share-//')"
+            dir="staging/stocky-share-${ver}-${target}"
+            mkdir -p "$dir"
+            cp "$bin" "$dir/stocky-share"
+            chmod 0755 "$dir/stocky-share"
+            cp LICENSE docs/SELF-HOSTING.md "$dir/"
+            tar -C staging -czf "release/stocky-share-${ver}-${target}.tar.gz" "stocky-share-${ver}-${target}"
           done
       - name: Generate one CycloneDX SBOM per archive
         run: |

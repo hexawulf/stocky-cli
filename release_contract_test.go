@@ -83,15 +83,42 @@ func TestReleaseContract(t *testing.T) {
 	must("dist build in gate", gate, `make dist`)
 	must("reproducible build diff", gate, `(?s)SHA256SUMS.*diff`)
 	must("E2E with STOCKY_BIN", gate, `STOCKY_BIN=.*stocky-linux-amd64`)
+	must("E2E with STOCKY_SHARE_BIN", gate, `STOCKY_SHARE_BIN=.*stocky-share-linux-amd64`)
+	must("stocky-share version check", gate, `stocky-share-linux-amd64 version`)
 
 	// Publish checks in release.yml.
 	must("rebuild in publish", pub, `make dist`)
+	must("stocky-share archive packaging", pub, `stocky-share-\$\{ver\}-\$\{target\}\.tar\.gz`)
+	must("stocky-share SELF-HOSTING doc", pub, `docs/SELF-HOSTING\.md`)
 	must("syft pinned", pub, `anchore/syft/cmd/syft@v[0-9.]+`)
 	must("cyclonedx output", pub, `cyclonedx-json=`)
 	must("SHA256SUMS", pub, `sha256sum .* > SHA256SUMS`)
 	must("attest-build-provenance v4", pub, `actions/attest-build-provenance@[0-9a-f]{40} # v4\.`)
 	must("release notes from CHANGELOG", pub, `CHANGELOG\.md`)
 	must("gh release create --verify-tag", pub, `(?s)gh release create .*--verify-tag`)
+
+	// Required check job names on main (renaming any blocks PRs).
+	for _, jobName := range []string{
+		"name: Lint, Format & Cross-OS Vet",
+		"name: Race Tests, Fuzz Smoke, Cross-Build & SBOM Dry Run",
+		"name: Vulnerability Scan (govulncheck, pinned)",
+		"name: Real Runner Smoke (${{ matrix.os }})",
+	} {
+		if !strings.Contains(c, jobName) {
+			t.Errorf("ci.yml missing required job name %q", jobName)
+		}
+	}
+
+	// Makefile must build stocky-share for linux/amd64 and linux/arm64.
+	mk, err := os.ReadFile("Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"dist/stocky-share-linux-amd64", "dist/stocky-share-linux-arm64"} {
+		if !strings.Contains(string(mk), target) {
+			t.Errorf("Makefile dist missing %s", target)
+		}
+	}
 
 	// CI parity: 4-OS run matrix + matching govulncheck and syft versions.
 	for _, runner := range []string{"ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest"} {
@@ -110,13 +137,25 @@ func TestReleaseContract(t *testing.T) {
 		t.Errorf("syft versions differ between release (%v) and ci (%v)", sv, csv)
 	}
 
-	// Single source of truth for version: cmd/stocky/main.go and Makefile.
+	// Single source of truth for version: cmd/stocky/main.go, cmd/stocky-share/main.go, and Makefile.
 	mainSrc, err := os.ReadFile("cmd/stocky/main.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`(?m)^var version = "[0-9]+\.[0-9]+\.[0-9]+"$`).Match(mainSrc) {
+	reVer := regexp.MustCompile(`(?m)^var version = "([0-9]+\.[0-9]+\.[0-9]+)"$`)
+	vm := reVer.FindSubmatch(mainSrc)
+	if vm == nil {
 		t.Error("cmd/stocky/main.go missing semver var version")
+	}
+	shareSrc, err := os.ReadFile("cmd/stocky-share/main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svm := reVer.FindSubmatch(shareSrc)
+	if svm == nil {
+		t.Error("cmd/stocky-share/main.go missing semver var version")
+	} else if vm != nil && string(vm[1]) != string(svm[1]) {
+		t.Errorf("version mismatch: cmd/stocky (%s) != cmd/stocky-share (%s)", vm[1], svm[1])
 	}
 
 	// go.mod Go toolchain >= 1.26.8.

@@ -72,7 +72,12 @@ func fakeRelease(t *testing.T, version string, tamper bool) (baseURL string) {
 	if tamper {
 		hexSum = strings.Repeat("0", 64)
 	}
-	sums := fmt.Sprintf("%s  %s\n%s  stocky-%s-other-arch.tar.gz\n", hexSum, archive, strings.Repeat("1", 64), version)
+	sums := fmt.Sprintf(
+		"%s  stocky-share-%s-%s.tar.gz\n%s  %s\n%s  stocky-%s-other-arch.tar.gz\n",
+		strings.Repeat("2", 64), version, installTarget(t),
+		hexSum, archive,
+		strings.Repeat("1", 64), version,
+	)
 	if err := os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(sums), 0o644); err != nil {
 		t.Fatal(err)
 	}

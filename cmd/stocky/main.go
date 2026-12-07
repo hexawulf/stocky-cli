@@ -22,7 +22,7 @@ import (
 )
 
 // Single source of truth for the release version (read by Makefile and CI).
-var version = "0.1.0"
+var version = "1.0.0"
 
 const (
 	exitOK        = 0
@@ -52,6 +52,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		case "collect", "push":
 			fmt.Fprintln(stderr, "planned for stocky-cli 0.2; today use Stocky's tools/stocky-collect.sh")
 			return exitUsage
+		case "share":
+			return runShareCmd(args[1:], stdin, stdout, stderr)
 		case "card":
 			args = args[1:]
 		default:
@@ -93,6 +95,10 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		verbose      bool
 		showVer      bool
 		rootDir      string
+		shareMode    bool
+		yes          bool
+		copyURL      bool
+		shareServer  string
 	)
 
 	fs.StringVar(&output, "o", "", "")
@@ -123,6 +129,10 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.BoolVar(&verbose, "verbose", false, "")
 	fs.BoolVar(&showVer, "version", false, "")
 	fs.StringVar(&rootDir, "root", "", "")
+	fs.BoolVar(&shareMode, "share", false, "")
+	fs.BoolVar(&yes, "yes", false, "")
+	fs.BoolVar(&copyURL, "copy", false, "")
+	fs.StringVar(&shareServer, "server", defaultShareServer(), "")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -194,6 +204,23 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 
+	var sOpts shareOpts
+	if shareMode {
+		sOpts = shareOpts{
+			theme: theme, size: sizeStr, accent: accent, title: title, footer: footer,
+			hideList: hideList, onlyList: onlyList, fromJSON: fromJSON, rootDir: rootDir,
+			noProbes: noProbes, timeout: timeout, yes: yes, copyURL: copyURL, server: shareServer,
+			quiet: quiet, verbose: verbose, showHostname: showHostname, logoPath: logoPath, output: output,
+		}
+		if scale != 2 {
+			fmt.Fprintln(stderr, "--scale must be 2 when using --share")
+			return exitUsage
+		}
+		if code := validateShareFlags(&sOpts, stderr); code != exitOK {
+			return code
+		}
+	}
+
 	var logo image.Image
 	if logoPath != "" {
 		logo, err = render.LoadLogo(logoPath)
@@ -204,46 +231,13 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	// Step 1: Collect or load snapshot.
-	collectStart := time.Now()
-	var (
-		snap    *snapshot.Snapshot
-		timings []collect.Timing
-	)
-	if fromJSON != "" {
-		raw, rerr := readSnapshotInput(fromJSON, stdin)
-		if rerr != nil {
-			fmt.Fprintln(stderr, rerr)
-			return exitCodeFor(rerr, exitInput)
-		}
-		snap, err = snapshot.Parse(raw, showHostname)
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitCodeFor(err, exitInput)
-		}
-	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		defer cancel()
-		cOpts := collect.Options{
-			Version:      version,
-			NoProbes:     noProbes,
-			ShowHostname: showHostname,
-		}
-		if rootDir != "" {
-			cOpts.RootFS = os.DirFS(rootDir)
-		}
-		snap, timings, err = collect.Collect(ctx, cOpts)
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitCodeFor(err, exitRuntime)
-		}
+	snap, code := loadOrCollectSnapshot(fromJSON, rootDir, noProbes, showHostname, timeout, verbose, stdin, stderr)
+	if code != exitOK {
+		return code
 	}
-	collectDur := time.Since(collectStart)
 
-	if verbose {
-		for _, t := range timings {
-			fmt.Fprintf(stderr, "collector %-14s %6.2fms found=%v\n", t.Name, float64(t.Duration.Microseconds())/1000.0, t.Found)
-		}
-		fmt.Fprintf(stderr, "stage collect: %.2fms\n", float64(collectDur.Microseconds())/1000.0)
+	if shareMode && output == "" {
+		return executeShareUpload(snap, &sOpts, stdin, stdout, stderr)
 	}
 
 	renderOpts := render.Options{
@@ -338,6 +332,13 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitCodeFor(err, exitRuntime)
 	}
+	if shareMode {
+		if !quiet {
+			fmt.Fprintf(stdout, "Wrote %s (%dx%d, %d bytes)\n\n", outPath, img.Bounds().Dx(), img.Bounds().Dy(), len(pngBytes))
+		}
+		return executeShareUpload(snap, &sOpts, stdin, stdout, stderr)
+	}
+
 	// After a PNG file is written, print the same specs to the terminal
 	// (fastfetch-style). -q turns this off unless --text asked for it
 	// explicitly; --json keeps stdout pure JSON.
@@ -354,6 +355,50 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(wrote, "Wrote %s (%dx%d, %d bytes)\n", outPath, img.Bounds().Dx(), img.Bounds().Dy(), len(pngBytes))
 	}
 	return exitOK
+}
+
+func loadOrCollectSnapshot(fromJSON, rootDir string, noProbes, showHostname bool, timeout time.Duration, verbose bool, stdin io.Reader, stderr io.Writer) (*snapshot.Snapshot, int) {
+	collectStart := time.Now()
+	var (
+		snap    *snapshot.Snapshot
+		timings []collect.Timing
+		err     error
+	)
+	if fromJSON != "" {
+		raw, rerr := readSnapshotInput(fromJSON, stdin)
+		if rerr != nil {
+			fmt.Fprintln(stderr, rerr)
+			return nil, exitCodeFor(rerr, exitInput)
+		}
+		snap, err = snapshot.Parse(raw, showHostname)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return nil, exitCodeFor(err, exitInput)
+		}
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		cOpts := collect.Options{
+			Version:      version,
+			NoProbes:     noProbes,
+			ShowHostname: showHostname,
+		}
+		if rootDir != "" {
+			cOpts.RootFS = os.DirFS(rootDir)
+		}
+		snap, timings, err = collect.Collect(ctx, cOpts)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return nil, exitCodeFor(err, exitRuntime)
+		}
+	}
+	if verbose {
+		for _, t := range timings {
+			fmt.Fprintf(stderr, "collector %-14s %6.2fms found=%v\n", t.Name, float64(t.Duration.Microseconds())/1000.0, t.Found)
+		}
+		fmt.Fprintf(stderr, "stage collect: %.2fms\n", float64(time.Since(collectStart).Microseconds())/1000.0)
+	}
+	return snap, exitOK
 }
 
 func readSnapshotInput(path string, stdin io.Reader) ([]byte, error) {
@@ -380,6 +425,10 @@ func readSnapshotInput(path string, stdin io.Reader) ([]byte, error) {
 }
 
 func writeAtomic(dst string, data []byte, force bool) error {
+	return writeAtomicMode(dst, data, force, 0o644)
+}
+
+func writeAtomicMode(dst string, data []byte, force bool, perm os.FileMode) error {
 	dir := filepath.Dir(dst)
 	if !force {
 		if _, err := os.Stat(dst); err == nil {
@@ -397,7 +446,7 @@ func writeAtomic(dst string, data []byte, force bool) error {
 		cleanup()
 		return err
 	}
-	if err := tmp.Chmod(0o644); err != nil {
+	if err := tmp.Chmod(perm); err != nil {
 		_ = tmp.Close()
 		cleanup()
 		return err
@@ -494,6 +543,7 @@ func printUsage(w io.Writer) {
 
 Usage:
   stocky [card] [flags]      collect specs, render a PNG card and print them (default)
+  stocky share [flags]       upload snapshot and get a public, unlisted link
   stocky version             print version
   stocky help                show this help
   stocky collect | push      reserved for stocky-cli 0.2 (Stocky ingest)
@@ -519,13 +569,23 @@ Data & Modes:
       --no-probes            skip optional external commands (lspci, rpm, system_profiler, winget)
       --timeout DUR          global collection deadline (default 1.5s)
 
+Sharing:
+      --share                upload card after rendering (with card command)
+      --yes                  skip interactive confirmation (required on non-TTY stdin)
+      --copy                 copy shared link to clipboard (wl-copy/xclip/xsel/pbcopy/clip.exe/OSC 52)
+      --server URL           share server URL (env STOCKY_SHARE_URL; default https://linux-machine.com)
+      --list                 list locally recorded shared cards
+      --delete ID|URL        delete a shared card (uses stored token or --token)
+      --token TOKEN          explicit delete token for --delete
+
 General:
   -f, --force                overwrite existing output file (default: refuse, exit 3)
   -q, --quiet                suppress the terminal summary and the "Wrote" line
   -v, --verbose              print per-collector timings and drawn strings to stderr
       --version              print version
 
-Exit codes: 0 ok, 1 runtime, 2 usage, 3 refused overwrite, 4 privacy failed, 5 invalid input
+Exit codes: 0 ok, 1 runtime, 2 usage, 3 refused overwrite, 4 privacy failed, 5 invalid input, 6 share error
 stocky-cli is a companion to Stocky: https://github.com/hexawulf/stocky
-`, version)
+stocky-cli %s · Erling Wulf Weinreich (0xWulf) · dev@0xwulf.dev
+`, version, version)
 }
