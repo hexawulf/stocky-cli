@@ -1,0 +1,136 @@
+package stockycli
+
+import (
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// TestReleaseContract pins the CI and release workflow supply-chain invariants
+// with stdlib-only checks so plain `go test ./...` keeps them honest.
+func TestReleaseContract(t *testing.T) {
+	rel, err := os.ReadFile(".github/workflows/release.yml")
+	if err != nil {
+		t.Fatalf("release.yml missing: %v", err)
+	}
+	ci, err := os.ReadFile(".github/workflows/ci.yml")
+	if err != nil {
+		t.Fatalf("ci.yml missing: %v", err)
+	}
+	r := string(rel)
+	c := string(ci)
+
+	must := func(what, in, re string) {
+		t.Helper()
+		if !regexp.MustCompile(re).MatchString(in) {
+			t.Errorf("%s: /%s/ not found", what, re)
+		}
+	}
+
+	// Trigger: v* tags only.
+	must("release trigger", r, `tags:\s*\["v\*"\]`)
+	must("gate job", r, `(?m)^  gate:`)
+	must("publish job", r, `(?m)^  publish:`)
+	must("publish needs gate", r, `needs:\s*gate`)
+	must("top-level permissions read-only (release)", r, `(?m)^permissions:\n  contents: read$`)
+	must("top-level permissions read-only (ci)", c, `(?m)^permissions:\n  contents: read$`)
+
+	pubIdx := strings.Index(r, "  publish:")
+	if pubIdx < 0 {
+		t.Fatal("no publish job in release.yml")
+	}
+	gate := r[:pubIdx]
+	pub := r[pubIdx:]
+	for _, p := range []string{"contents: write", "id-token: write", "attestations: write"} {
+		if !strings.Contains(pub, p) {
+			t.Errorf("publish job lacks %q", p)
+		}
+	}
+	if strings.Contains(gate, "id-token: write") || strings.Contains(gate, "attestations: write") {
+		t.Error("gate job must not hold write permissions")
+	}
+
+	// Every action in BOTH ci.yml and release.yml must be 40-hex SHA-pinned with persist-credentials: false.
+	for name, body := range map[string]string{"release.yml": r, "ci.yml": c} {
+		uses := regexp.MustCompile(`(?m)^\s*- uses: (\S+)@(\S+)`).FindAllStringSubmatch(body, -1)
+		if len(uses) == 0 {
+			t.Fatalf("%s has no actions", name)
+		}
+		for _, u := range uses {
+			if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(u[2]) {
+				t.Errorf("%s: action %s not SHA-pinned (ref %q)", name, u[1], u[2])
+			}
+		}
+		if strings.Contains(body, "persist-credentials: true") {
+			t.Errorf("%s: persist-credentials: true found", name)
+		}
+		if strings.Count(body, "persist-credentials: false") < strings.Count(body, "actions/checkout@") {
+			t.Errorf("%s: every checkout must set persist-credentials: false", name)
+		}
+		must(name+" concurrency", body, `concurrency:`)
+		must(name+" timeouts", body, `timeout-minutes:`)
+	}
+
+	// Gate checks in release.yml.
+	must("gofmt in gate", gate, `gofmt -l \.`)
+	must("golangci-lint in gate", gate, `golangci-lint-action@`)
+	must("race tests", gate, `go test -race -count=1 \./\.\.\.`)
+	must("govulncheck pinned in release", gate, `govulncheck@v[0-9.]+ \./\.\.\.`)
+	must("tag vs source version", gate, `cmd/stocky/main\.go`)
+	must("tag vs Makefile VERSION", gate, `make -s print-version`)
+	must("dist build in gate", gate, `make dist`)
+	must("reproducible build diff", gate, `(?s)SHA256SUMS.*diff`)
+	must("E2E with STOCKY_BIN", gate, `STOCKY_BIN=.*stocky-linux-amd64`)
+
+	// Publish checks in release.yml.
+	must("rebuild in publish", pub, `make dist`)
+	must("syft pinned", pub, `anchore/syft/cmd/syft@v[0-9.]+`)
+	must("cyclonedx output", pub, `cyclonedx-json=`)
+	must("SHA256SUMS", pub, `sha256sum .* > SHA256SUMS`)
+	must("attest-build-provenance v4", pub, `actions/attest-build-provenance@[0-9a-f]{40} # v4\.`)
+	must("release notes from CHANGELOG", pub, `CHANGELOG\.md`)
+	must("gh release create --verify-tag", pub, `(?s)gh release create .*--verify-tag`)
+
+	// CI parity: 4-OS run matrix + matching govulncheck and syft versions.
+	for _, runner := range []string{"ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest"} {
+		if !strings.Contains(c, runner) {
+			t.Errorf("ci.yml run-matrix missing %s", runner)
+		}
+	}
+	v := regexp.MustCompile(`govulncheck@v([0-9.]+)`).FindStringSubmatch(r)
+	cv := regexp.MustCompile(`govulncheck@v([0-9.]+)`).FindStringSubmatch(c)
+	if v == nil || cv == nil || v[1] != cv[1] {
+		t.Errorf("govulncheck versions differ between release (%v) and ci (%v)", v, cv)
+	}
+	sv := regexp.MustCompile(`anchore/syft/cmd/syft@v([0-9.]+)`).FindStringSubmatch(r)
+	csv := regexp.MustCompile(`anchore/syft/cmd/syft@v([0-9.]+)`).FindStringSubmatch(c)
+	if sv == nil || csv == nil || sv[1] != csv[1] {
+		t.Errorf("syft versions differ between release (%v) and ci (%v)", sv, csv)
+	}
+
+	// Single source of truth for version: cmd/stocky/main.go and Makefile.
+	mainSrc, err := os.ReadFile("cmd/stocky/main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^var version = "[0-9]+\.[0-9]+\.[0-9]+"$`).Match(mainSrc) {
+		t.Error("cmd/stocky/main.go missing semver var version")
+	}
+
+	// go.mod Go toolchain >= 1.26.8.
+	gomod, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^go 1\.(\d+)\.(\d+)$`).FindStringSubmatch(string(gomod))
+	if m == nil {
+		t.Fatal("go.mod has no full go 1.x.y line")
+	}
+	minor, _ := strconv.Atoi(m[1])
+	patch, _ := strconv.Atoi(m[2])
+	if minor < 26 || (minor == 26 && patch < 8) {
+		t.Errorf("go.mod go 1.%d.%d: need >= 1.26.8", minor, patch)
+	}
+}
