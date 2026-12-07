@@ -1,6 +1,6 @@
 module github.com/hexawulf/stocky-cli
 
-go 1.26.8
+go 1.26.11
 
 require (
 	github.com/shirou/gopsutil/v4 v4.26.11
