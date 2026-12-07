@@ -110,13 +110,25 @@ func TestReleaseContract(t *testing.T) {
 		t.Errorf("syft versions differ between release (%v) and ci (%v)", sv, csv)
 	}
 
-	// Single source of truth for version: cmd/stocky/main.go and Makefile.
+	// Single source of truth for version: cmd/stocky/main.go, cmd/stocky-share/main.go, and Makefile.
 	mainSrc, err := os.ReadFile("cmd/stocky/main.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`(?m)^var version = "[0-9]+\.[0-9]+\.[0-9]+"$`).Match(mainSrc) {
+	reVer := regexp.MustCompile(`(?m)^var version = "([0-9]+\.[0-9]+\.[0-9]+)"$`)
+	vm := reVer.FindSubmatch(mainSrc)
+	if vm == nil {
 		t.Error("cmd/stocky/main.go missing semver var version")
+	}
+	shareSrc, err := os.ReadFile("cmd/stocky-share/main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svm := reVer.FindSubmatch(shareSrc)
+	if svm == nil {
+		t.Error("cmd/stocky-share/main.go missing semver var version")
+	} else if vm != nil && string(vm[1]) != string(svm[1]) {
+		t.Errorf("version mismatch: cmd/stocky (%s) != cmd/stocky-share (%s)", vm[1], svm[1])
 	}
 
 	// go.mod Go toolchain >= 1.26.8.
