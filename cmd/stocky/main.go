@@ -73,66 +73,39 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.Usage = func() { printUsage(stderr) }
 
 	var (
-		output       string
-		sizeStr      string
-		scale        int
-		theme        string
-		listThemes   bool
-		accent       string
-		title        string
-		footer       string
-		logoPath     string
-		hideList     string
-		onlyList     string
-		showHostname bool
-		jsonOut      bool
-		fromJSON     string
-		textOut      bool
-		noProbes     bool
-		timeout      time.Duration
-		force        bool
-		quiet        bool
-		verbose      bool
-		showVer      bool
-		rootDir      string
-		shareMode    bool
-		yes          bool
-		copyURL      bool
-		shareServer  string
+		output, sizeStr, theme, accent, title, footer, logoPath string
+		hideList, onlyList, fromJSON, rootDir, shareServer      string
+		scale                                                   int
+		timeout                                                 time.Duration
+		listThemes, showHostname, jsonOut, textOut, noProbes    bool
+		force, quiet, verbose, showVer, shareMode, yes, copyURL bool
 	)
 
-	fs.StringVar(&output, "o", "", "")
-	fs.StringVar(&output, "output", "", "")
-	fs.StringVar(&sizeStr, "s", "og", "")
-	fs.StringVar(&sizeStr, "size", "og", "")
+	for _, f := range []struct {
+		p    *string
+		n, d string
+	}{
+		{&output, "o", ""}, {&output, "output", ""}, {&sizeStr, "s", "og"}, {&sizeStr, "size", "og"},
+		{&theme, "t", "midnight"}, {&theme, "theme", "midnight"}, {&accent, "accent", "auto"},
+		{&title, "title", ""}, {&footer, "footer", ""}, {&logoPath, "logo", ""},
+		{&hideList, "hide", ""}, {&onlyList, "only", ""}, {&fromJSON, "from-json", ""},
+		{&rootDir, "root", ""}, {&shareServer, "server", defaultShareServer()},
+	} {
+		fs.StringVar(f.p, f.n, f.d, "")
+	}
+	for _, f := range []struct {
+		p *bool
+		n string
+	}{
+		{&listThemes, "list-themes"}, {&showHostname, "show-hostname"}, {&jsonOut, "json"},
+		{&textOut, "text"}, {&noProbes, "no-probes"}, {&force, "f"}, {&force, "force"},
+		{&quiet, "q"}, {&quiet, "quiet"}, {&verbose, "v"}, {&verbose, "verbose"},
+		{&showVer, "version"}, {&shareMode, "share"}, {&yes, "yes"}, {&copyURL, "copy"},
+	} {
+		fs.BoolVar(f.p, f.n, false, "")
+	}
 	fs.IntVar(&scale, "scale", 2, "")
-	fs.StringVar(&theme, "t", "midnight", "")
-	fs.StringVar(&theme, "theme", "midnight", "")
-	fs.BoolVar(&listThemes, "list-themes", false, "")
-	fs.StringVar(&accent, "accent", "auto", "")
-	fs.StringVar(&title, "title", "", "")
-	fs.StringVar(&footer, "footer", "", "")
-	fs.StringVar(&logoPath, "logo", "", "")
-	fs.StringVar(&hideList, "hide", "", "")
-	fs.StringVar(&onlyList, "only", "", "")
-	fs.BoolVar(&showHostname, "show-hostname", false, "")
-	fs.BoolVar(&jsonOut, "json", false, "")
-	fs.StringVar(&fromJSON, "from-json", "", "")
-	fs.BoolVar(&textOut, "text", false, "")
-	fs.BoolVar(&noProbes, "no-probes", false, "")
 	fs.DurationVar(&timeout, "timeout", collect.DefaultTimeout, "")
-	fs.BoolVar(&force, "f", false, "")
-	fs.BoolVar(&force, "force", false, "")
-	fs.BoolVar(&quiet, "q", false, "")
-	fs.BoolVar(&quiet, "quiet", false, "")
-	fs.BoolVar(&verbose, "v", false, "")
-	fs.BoolVar(&verbose, "verbose", false, "")
-	fs.BoolVar(&showVer, "version", false, "")
-	fs.StringVar(&rootDir, "root", "", "")
-	fs.BoolVar(&shareMode, "share", false, "")
-	fs.BoolVar(&yes, "yes", false, "")
-	fs.BoolVar(&copyURL, "copy", false, "")
-	fs.StringVar(&shareServer, "server", defaultShareServer(), "")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -165,24 +138,6 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "invalid --scale %d (must be 1..4)\n", scale)
 		return exitUsage
 	}
-	if _, ok := render.GetTheme(theme); !ok {
-		fmt.Fprintf(stderr, "unknown --theme %q (valid: %s)\n", theme, strings.Join(render.ThemeNames(), ", "))
-		return exitUsage
-	}
-	if accent != "" && !strings.EqualFold(accent, "auto") {
-		if _, err := render.ParseHexColor(accent); err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitUsage
-		}
-	}
-	if len([]rune(strings.TrimSpace(footer))) > render.MaxFooterRunes {
-		fmt.Fprintf(stderr, "--footer exceeds %d characters\n", render.MaxFooterRunes)
-		return exitUsage
-	}
-	if timeout <= 0 {
-		fmt.Fprintln(stderr, "--timeout must be positive")
-		return exitUsage
-	}
 	if textOut && jsonOut {
 		fmt.Fprintln(stderr, "--text and --json both write to stdout; use one of them")
 		return exitUsage
@@ -191,17 +146,8 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "--text cannot be combined with -o - (both write to stdout)")
 		return exitUsage
 	}
-	if title != "" {
-		if err := privacy.ValidateString("title", title); err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitPrivacy
-		}
-	}
-	if footer != "" {
-		if err := privacy.ValidateString("footer", footer); err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitPrivacy
-		}
+	if code := validateCommonCardFlags(theme, accent, title, footer, timeout, false, stderr); code != exitOK {
+		return code
 	}
 
 	var sOpts shareOpts
@@ -424,39 +370,67 @@ func readSnapshotInput(path string, stdin io.Reader) ([]byte, error) {
 	return data, nil
 }
 
+func validateCommonCardFlags(theme, accent, title, footer string, timeout time.Duration, requireHash bool, stderr io.Writer) int {
+	if _, ok := render.GetTheme(theme); !ok {
+		fmt.Fprintf(stderr, "unknown --theme %q (valid: %s)\n", theme, strings.Join(render.ThemeNames(), ", "))
+		return exitUsage
+	}
+	if accent != "" && !strings.EqualFold(accent, "auto") {
+		if requireHash && !strings.HasPrefix(accent, "#") {
+			fmt.Fprintf(stderr, "invalid --accent %q (expected auto or #RRGGBB)\n", accent)
+			return exitUsage
+		}
+		if _, err := render.ParseHexColor(accent); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUsage
+		}
+	}
+	if len([]rune(strings.TrimSpace(footer))) > render.MaxFooterRunes {
+		fmt.Fprintf(stderr, "--footer exceeds %d characters\n", render.MaxFooterRunes)
+		return exitUsage
+	}
+	if timeout <= 0 {
+		fmt.Fprintln(stderr, "--timeout must be positive")
+		return exitUsage
+	}
+	for _, kv := range [][2]string{{"title", title}, {"footer", footer}} {
+		if kv[1] != "" {
+			if err := privacy.ValidateString(kv[0], kv[1]); err != nil {
+				fmt.Fprintln(stderr, err)
+				return exitPrivacy
+			}
+		}
+	}
+	return exitOK
+}
+
 func writeAtomic(dst string, data []byte, force bool) error {
 	return writeAtomicMode(dst, data, force, 0o644)
 }
 
 func writeAtomicMode(dst string, data []byte, force bool, perm os.FileMode) error {
-	dir := filepath.Dir(dst)
 	if !force {
 		if _, err := os.Stat(dst); err == nil {
 			return errRefuseOverwrite
 		}
 	}
-	tmp, err := os.CreateTemp(dir, ".stocky-*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".stocky-*.tmp")
 	if err != nil {
 		return err
 	}
 	tmpName := tmp.Name()
-	cleanup := func() { _ = os.Remove(tmpName) }
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
+	if _, err = tmp.Write(data); err == nil {
+		err = tmp.Chmod(perm)
 	}
-	if err := tmp.Chmod(perm); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
 	}
-	if err := tmp.Close(); err != nil {
-		cleanup()
+	if err != nil {
+		_ = os.Remove(tmpName)
 		return err
 	}
 	if err := os.Rename(tmpName, dst); err != nil {
-		cleanup()
+		_ = os.Remove(tmpName)
 		return err
 	}
 	return nil
@@ -514,15 +488,7 @@ func shouldColorize(w io.Writer) bool {
 	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
 		return false
 	}
-	f, ok := w.(*os.File)
-	if !ok {
-		return false
-	}
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return (fi.Mode() & os.ModeCharDevice) != 0
+	return isTTYFile(w)
 }
 
 func readVMHWM() string {
