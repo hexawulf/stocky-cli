@@ -160,28 +160,54 @@ func fillGradientRoundedRect(dst *image.RGBA, x, y, w, h, r float64, c0, c1 colo
 	if bw <= 0 || bh <= 0 {
 		return
 	}
-	grad := image.NewRGBA(image.Rect(0, 0, bw, bh))
+	ras := vector.NewRasterizer(bw, bh)
+	addRoundedRectPath(ras, float32(x-float64(bx)), float32(y-float64(by)), float32(w), float32(h), float32(r))
+	mask := image.NewAlpha(image.Rect(0, 0, bw, bh))
+	ras.DrawOp = draw.Src
+	ras.Draw(mask, mask.Bounds(), image.Opaque, image.Point{})
+
+	db := dst.Bounds()
+	x0, y0 := max(bx, db.Min.X), max(by, db.Min.Y)
+	x1, y1 := min(bx+bw, db.Max.X), min(by+bh, db.Max.Y)
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+
 	invW := 0.55 / float64(max(bw, 1))
 	invH := 0.45 / float64(max(bh, 1))
 	r0, g0, b0 := float64(c0.R), float64(c0.G), float64(c0.B)
-	dr, dg, db := float64(c1.R)-r0, float64(c1.G)-g0, float64(c1.B)-b0
-	for py := 0; py < bh; py++ {
+	dr, dg, dbCol := float64(c1.R)-r0, float64(c1.G)-g0, float64(c1.B)-b0
+	for dy := y0; dy < y1; dy++ {
+		py := dy - by
 		ty := float64(py) * invH
-		off := py * grad.Stride
-		pix := grad.Pix
-		for px := 0; px < bw; px++ {
+		mRow := mask.Pix[py*mask.Stride : py*mask.Stride+bw]
+		dRow := dst.Pix[(dy-db.Min.Y)*dst.Stride:]
+		for dx := x0; dx < x1; dx++ {
+			px := dx - bx
+			a := mRow[px]
+			if a == 0 {
+				continue
+			}
 			t := float64(px)*invW + ty
-			i := off + px*4
-			pix[i] = uint8(r0 + dr*t)
-			pix[i+1] = uint8(g0 + dg*t)
-			pix[i+2] = uint8(b0 + db*t)
-			pix[i+3] = 0xff
+			sr := uint8(r0 + dr*t)
+			sg := uint8(g0 + dg*t)
+			sb := uint8(b0 + dbCol*t)
+			di := (dx - db.Min.X) * 4
+			if a == 0xff {
+				dRow[di] = sr
+				dRow[di+1] = sg
+				dRow[di+2] = sb
+				dRow[di+3] = 0xff
+				continue
+			}
+			ma := uint32(a) * 0x101
+			invA := 0xffff - ma
+			dRow[di] = uint8(((uint32(sr)*0x101*ma + uint32(dRow[di])*0x101*invA) / 0xffff) >> 8)
+			dRow[di+1] = uint8(((uint32(sg)*0x101*ma + uint32(dRow[di+1])*0x101*invA) / 0xffff) >> 8)
+			dRow[di+2] = uint8(((uint32(sb)*0x101*ma + uint32(dRow[di+2])*0x101*invA) / 0xffff) >> 8)
+			dRow[di+3] = uint8(((0xffff*ma + uint32(dRow[di+3])*0x101*invA) / 0xffff) >> 8)
 		}
 	}
-	ras := vector.NewRasterizer(bw, bh)
-	addRoundedRectPath(ras, float32(x-float64(bx)), float32(y-float64(by)), float32(w), float32(h), float32(r))
-	ras.DrawOp = draw.Over
-	ras.Draw(dst, image.Rect(bx, by, bx+bw, by+bh), grad, image.Point{})
 }
 
 func strokeRoundedRect(dst *image.RGBA, x, y, w, h, r, sw float64, col color.RGBA) {
