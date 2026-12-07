@@ -24,7 +24,7 @@ Removes the built-in OS logomarks added in 1.1.0, cleans up the codebase below 1
 - **Draw stage (`BenchmarkDrawOG2x`, `count = 10` on Raspberry Pi 5):** `170.9 ms/op` → `23.4 ms/op` (`−86%`), `58.1 MB/op` → `13.0 MB/op`, and `1,713,776 allocs/op` → `327 allocs/op` (`−99.98%`) via alpha-mask gradient compositing, 9-slice corner-only rounded-rectangle rasterization, and packed 1D contour tables in `fillBackground`, while keeping all six `v1.0.0` golden cards passing unchanged.
 
 ### Changed
-- **Anti-aliased edges:** cards keep the `v1.0.0` design, but the faster rounded-rectangle path rounds anti-aliased edge pixels slightly differently: up to 3 of 255 colour levels on about 0.01 % of pixels (the edges of panels and the emblem tile). This is not visible. Two new golden cards (`og` at scale 2 and `hd`) pin the 1.2.0 output.
+- **Anti-aliased edges:** cards keep the `v1.0.0` design, but the faster rounded-rectangle path rounds anti-aliased edge pixels slightly differently: up to 3 of 255 colour levels on about 0.01 % of pixels (the edges of panels and the emblem tile). This is not visible. A new golden card (`og` at the default scale 2) pins the 1.2.0 output.
 - **Windows virtualisation detection** now uses the same DMI rules as Linux: a VM whose manufacturer or product name contains "Virtual Machine" or "Hyper-V" shows as `hyperv` (before, the manufacturer also had to be Microsoft Corporation), and Xen guests show as `xen` (before, empty).
 
 ### Added
