@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint, Format & Cross-OS Vet
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Check gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Files not formatted with gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Vet linux, darwin, and windows
+        run: |
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet ./...
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go vet ./...
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+
+  test:
+    name: Race Tests, Fuzz Smoke, Cross-Build & SBOM Dry Run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Race-enabled unit, layout, golden and contract tests
+        run: go test -race -count=1 -v ./...
+      - name: Fuzz smoke (30s total across privacy and snapshot parsers)
+        run: |
+          go test -run '^$' -fuzz '^FuzzClean$' -fuzztime 15s ./internal/privacy
+          go test -run '^$' -fuzz '^FuzzParse$' -fuzztime 15s ./internal/snapshot
+      - name: Cross-compile all 9 targets (CGO_ENABLED=0)
+        run: make dist
+      - name: Black-box E2E against built linux/amd64 binary
+        run: STOCKY_BIN="$PWD/dist/stocky-linux-amd64" go test -count=1 -run 'TestE2ECLI' -v ./cmd/stocky
+      - name: SBOM dry run (same syft version as release)
+        run: go run github.com/anchore/syft/cmd/syft@v1.57.2 dist/stocky-linux-amd64 -o cyclonedx-json=/tmp/sbom.cdx.json
+
+  vuln:
+    name: Vulnerability Scan (govulncheck, pinned)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: govulncheck must find zero vulnerabilities in shipped code
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  run-matrix:
+    name: Real Runner Smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build and run real card + JSON validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p runner-out
+          bin="./runner-out/stocky"
+          if [ "${RUNNER_OS}" = "Windows" ]; then bin="./runner-out/stocky.exe"; fi
+          CGO_ENABLED=0 go build -trimpath -o "$bin" ./cmd/stocky
+          "$bin" -o runner-out/card.png --verbose
+          "$bin" --json > runner-out/snapshot.json
+          # Re-validate the emitted JSON through privacy.Validate (--from-json fails closed with exit 4).
+          "$bin" --from-json runner-out/snapshot.json --text > runner-out/summary.txt
+          cat runner-out/summary.txt
+          # Verify PNG decodes cleanly at expected 2400x1260 dimensions.
+          go run -e /dev/null 2>/dev/null || true
+          python3 -c '
+          import struct, sys
+          data = open("runner-out/card.png", "rb").read(24)
+          assert data[:8] == b"\x89PNG\r\n\x1a\n", "not PNG"
+          w, h = struct.unpack(">II", data[16:24])
+          print(f"verified PNG {w}x{h}")
+          assert (w, h) == (2400, 1260), f"unexpected size {w}x{h}"
+          '
+      - name: Upload runner card and snapshot
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-card-${{ matrix.os }}
+          path: |
+            runner-out/card.png
+            runner-out/snapshot.json
+          retention-days: 7

@@ -1,0 +1,149 @@
+name: Release
+
+# Tag-driven release for v* tags. The gate job runs every check (lint, vet,
+# race tests, vulnerability scan, tag == version, reproducible 9-target dist,
+# E2E) BEFORE anything is published; only publish gets write permissions.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Gate (lint, tests, vulns, version, reproducible dist, E2E)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Check gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Files not formatted with gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+      - name: Vet (linux/darwin/windows) and race tests
+        run: |
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet ./...
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go vet ./...
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
+          go test -race -count=1 ./...
+      - name: Vulnerability scan (must find nothing)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: Check the tag matches the version in the source and the Makefile
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          ver="$(sed -n 's/^var version = "\([^"]*\)"/\1/p' cmd/stocky/main.go)"
+          makever="$(make -s print-version)"
+          [ "$tag" = "$ver" ] || { echo "tag ${GITHUB_REF_NAME} != cmd/stocky version $ver"; exit 1; }
+          [ "$tag" = "$makever" ] || { echo "tag ${GITHUB_REF_NAME} != Makefile VERSION $makever"; exit 1; }
+      - name: Build dist (all 9 targets, CGO_ENABLED=0, -trimpath)
+        run: make dist
+      - name: The built binary reports the tag version
+        run: |
+          out="$(dist/stocky-linux-amd64 version | head -n 1)"
+          [ "$out" = "stocky ${GITHUB_REF_NAME#v}" ] || { echo "binary says '$out'"; exit 1; }
+      - name: Reproducible build — build twice, compare sha256
+        run: |
+          cp dist/SHA256SUMS /tmp/sums1
+          rm -rf dist
+          make dist
+          cp dist/SHA256SUMS /tmp/sums2
+          diff /tmp/sums1 /tmp/sums2
+      - name: E2E suite against the built linux/amd64 binary
+        run: STOCKY_BIN="$PWD/dist/stocky-linux-amd64" go test -count=1 -run 'TestE2ECLI' -v ./cmd/stocky
+
+  publish:
+    name: Publish (archives, SBOMs, SHA256SUMS, attestation, GitHub release)
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Rebuild dist (same inputs as the gate)
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          ver="$(sed -n 's/^var version = "\([^"]*\)"/\1/p' cmd/stocky/main.go)"
+          [ "$tag" = "$ver" ] || { echo "tag ${GITHUB_REF_NAME} != version $ver"; exit 1; }
+          make dist
+      - name: Package archives with README, LICENSE and font OFL licences
+        run: |
+          set -euo pipefail
+          ver="${GITHUB_REF_NAME#v}"
+          mkdir -p release staging
+          for bin in dist/stocky-linux-* dist/stocky-darwin-*; do
+            target="$(basename "$bin" | sed 's/^stocky-//')"
+            dir="staging/stocky-${ver}-${target}"
+            mkdir -p "$dir/fonts"
+            cp "$bin" "$dir/stocky"
+            chmod 0755 "$dir/stocky"
+            cp README.md LICENSE "$dir/"
+            cp internal/render/fonts/OFL.txt internal/render/fonts/OFL-Inter.txt internal/render/fonts/SOURCES.md "$dir/fonts/"
+            tar -C staging -czf "release/stocky-${ver}-${target}.tar.gz" "stocky-${ver}-${target}"
+          done
+          for bin in dist/stocky-windows-*.exe; do
+            target="$(basename "$bin" .exe | sed 's/^stocky-//')"
+            dir="staging/stocky-${ver}-${target}"
+            mkdir -p "$dir/fonts"
+            cp "$bin" "$dir/stocky.exe"
+            cp README.md LICENSE "$dir/"
+            cp internal/render/fonts/OFL.txt internal/render/fonts/OFL-Inter.txt internal/render/fonts/SOURCES.md "$dir/fonts/"
+            (cd staging && zip -rq "../release/stocky-${ver}-${target}.zip" "stocky-${ver}-${target}")
+          done
+      - name: Generate one CycloneDX SBOM per archive
+        run: |
+          set -euo pipefail
+          for art in release/stocky-*.tar.gz release/stocky-*.zip; do
+            go run github.com/anchore/syft/cmd/syft@v1.57.2 "$art" -o "cyclonedx-json=${art}.sbom.cdx.json"
+          done
+      - name: SHA256SUMS over archives and SBOMs
+        run: |
+          cd release
+          sha256sum stocky-*.tar.gz stocky-*.zip stocky-*.sbom.cdx.json > SHA256SUMS
+      - name: Attest archives and SBOMs (build provenance)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/stocky-*
+      - name: Release notes = the matching CHANGELOG section
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v heading="## [$version]" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release/release-notes.md
+          test -s release/release-notes.md
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" release/stocky-* release/SHA256SUMS \
+            --verify-tag --title "stocky-cli ${GITHUB_REF_NAME}" --notes-file release/release-notes.md
