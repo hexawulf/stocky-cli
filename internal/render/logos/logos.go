@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/json"
 	"image"
+	"image/draw"
 	"image/png"
 	"strings"
 	"sync"
@@ -37,9 +38,11 @@ type manifestDoc struct {
 }
 
 type cachedEntry struct {
-	meta Meta
-	once sync.Once
-	img  image.Image
+	meta    Meta
+	once    sync.Once
+	img     image.Image
+	mipOnce sync.Once
+	mips    []*image.RGBA // mips[0] = full size; each next level is half the size
 }
 
 var (
@@ -101,6 +104,50 @@ func For(osID string) (image.Image, Meta, bool) {
 		return nil, Meta{}, false
 	}
 	return ent.img, ent.meta, true
+}
+
+// Level returns the smallest cached mip level of osID that still covers
+// minW x minH (the full image when no smaller level does), so callers never
+// downsample by more than 2x. Levels are built once; safe for concurrent use.
+func Level(osID string, minW, minH int) image.Image {
+	img, _, ok := For(osID)
+	if !ok {
+		return nil
+	}
+	if b := img.Bounds(); b.Dx()/2 < minW || b.Dy()/2 < minH {
+		return img // full size needed: skip building levels
+	}
+	ent := byID[strings.ToLower(strings.TrimSpace(osID))]
+	ent.mipOnce.Do(func() {
+		lvl := image.NewRGBA(image.Rect(0, 0, img.Bounds().Dx(), img.Bounds().Dy()))
+		draw.Draw(lvl, lvl.Rect, img, img.Bounds().Min, draw.Src)
+		ent.mips = []*image.RGBA{lvl}
+		for max(lvl.Rect.Dx(), lvl.Rect.Dy()) >= 64 {
+			lvl = halve(lvl)
+			ent.mips = append(ent.mips, lvl)
+		}
+	})
+	for i := len(ent.mips) - 1; i > 0; i-- {
+		if b := ent.mips[i].Rect; b.Dx() >= minW && b.Dy() >= minH {
+			return ent.mips[i]
+		}
+	}
+	return ent.mips[0]
+}
+
+// halve box-filters premultiplied RGBA 2x2 -> 1, so edges never darken.
+func halve(src *image.RGBA) *image.RGBA {
+	dst := image.NewRGBA(image.Rect(0, 0, src.Rect.Dx()/2, src.Rect.Dy()/2))
+	for y := 0; y < dst.Rect.Dy(); y++ {
+		for x := 0; x < dst.Rect.Dx(); x++ {
+			i, j := src.PixOffset(src.Rect.Min.X+2*x, src.Rect.Min.Y+2*y), dst.PixOffset(x, y)
+			for c := 0; c < 4; c++ {
+				s := int(src.Pix[i+c]) + int(src.Pix[i+4+c]) + int(src.Pix[i+src.Stride+c]) + int(src.Pix[i+src.Stride+4+c])
+				dst.Pix[j+c] = uint8((s + 2) / 4)
+			}
+		}
+	}
+	return dst
 }
 
 // All returns a copy of all embedded logo metadata entries in manifest order.

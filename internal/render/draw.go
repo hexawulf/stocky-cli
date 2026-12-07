@@ -12,6 +12,7 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 
+	"github.com/hexawulf/stocky-cli/internal/render/logos"
 	"github.com/hexawulf/stocky-cli/internal/snapshot"
 )
 
@@ -211,9 +212,10 @@ func drawBuiltInEmblem(dst *image.RGBA, l *Layout, z, zz func(float64) float64) 
 		fillRoundedRect(dst, bx, by, side, side, rad, badgeBg)
 		strokeRoundedRect(dst, bx, by, side, side, rad, math.Max(1, float64(l.Scale)), badgeBorder)
 		clearPad := side * 0.15
-		drawLogoScaled(dst, l.BuiltInLogo, bx+clearPad, by+clearPad, side-2*clearPad, side-2*clearPad)
+		inner := side - 2*clearPad
+		drawLogoKernel(dst, xdraw.BiLinear, builtInLogoSource(l, inner, inner), bx+clearPad, by+clearPad, inner, inner)
 	default:
-		drawLogoScaled(dst, l.BuiltInLogo, z(er.X)+padX, markY, innerW, markH)
+		drawLogoKernel(dst, xdraw.BiLinear, builtInLogoSource(l, innerW, markH), z(er.X)+padX, markY, innerW, markH)
 	}
 
 	if l.EmblemSub != "" {
@@ -233,7 +235,26 @@ func drawEmblemPill(dst *image.RGBA, l *Layout, z, zz func(float64) float64, sy 
 	drawText(dst, FontMonoRegular, z(l.EmblemSubSz), sx, sy, l.OnAccent, l.EmblemSub)
 }
 
+// builtInLogoSource picks the smallest cached mip level that still covers the
+// fitted draw size, so CatmullRom never downsamples a built-in mark by more than 2x.
+func builtInLogoSource(l *Layout, maxW, maxH float64) image.Image {
+	if full, _, ok := logos.For(l.BuiltInLogoID); !ok || full != l.BuiltInLogo {
+		return l.BuiltInLogo // not the embedded mark: draw what the layout holds
+	}
+	sb := l.BuiltInLogo.Bounds()
+	r := math.Min(maxW/float64(sb.Dx()), maxH/float64(sb.Dy()))
+	if lvl := logos.Level(l.BuiltInLogoID, int(math.Ceil(float64(sb.Dx())*r)), int(math.Ceil(float64(sb.Dy())*r))); lvl != nil {
+		return lvl
+	}
+	return l.BuiltInLogo
+}
+
 func drawLogoScaled(dst *image.RGBA, logo image.Image, x, y, maxW, maxH float64) {
+	drawLogoKernel(dst, xdraw.CatmullRom, logo, x, y, maxW, maxH)
+}
+
+// drawLogoKernel fits logo into the box, centred, resampling with kernel k.
+func drawLogoKernel(dst *image.RGBA, k *xdraw.Kernel, logo image.Image, x, y, maxW, maxH float64) {
 	sb := logo.Bounds()
 	if sb.Dx() <= 0 || sb.Dy() <= 0 || maxW <= 0 || maxH <= 0 {
 		return
@@ -243,7 +264,7 @@ func drawLogoScaled(dst *image.RGBA, logo image.Image, x, y, maxW, maxH float64)
 	dh := int(math.Round(float64(sb.Dy()) * ratio))
 	dx := int(math.Round(x + (maxW-float64(dw))/2))
 	dy := int(math.Round(y + (maxH-float64(dh))/2))
-	xdraw.CatmullRom.Scale(dst, image.Rect(dx, dy, dx+dw, dy+dh), logo, sb, xdraw.Over, nil)
+	k.Scale(dst, image.Rect(dx, dy, dx+dw, dy+dh), logo, sb, xdraw.Over, nil)
 }
 
 // LoadLogo safely reads and decodes a PNG/JPEG --logo image with size and dimension caps.
