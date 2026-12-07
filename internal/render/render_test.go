@@ -3,7 +3,10 @@ package render
 import (
 	"bytes"
 	"flag"
+	"fmt"
+	"image"
 	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -338,8 +341,102 @@ func TestGoldenCards(t *testing.T) {
 				t.Fatalf("golden %s missing (run with -update): %v", gpath, err)
 			}
 			if !bytes.Equal(got, want) {
-				t.Errorf("golden mismatch for %s (got %d bytes, want %d bytes)", tc.name, len(got), len(want))
+				if err := goldenClose(got, want); err != nil {
+					t.Errorf("golden mismatch for %s: %v", tc.name, err)
+				}
 			}
 		})
+	}
+}
+
+// Golden PNGs are generated on linux/arm64, where Go fuses multiply-adds
+// (FMA) and amd64 does not, so anti-aliased edges can round one colour
+// level apart (measured: max delta 1 on about 0.001% of pixels). When the
+// bytes differ, goldenClose accepts only that rounding noise: same size,
+// every channel within goldenMaxDelta, and at most goldenMaxDiffFrac of
+// the pixels touched. Any visible change breaks both limits.
+const (
+	goldenMaxDelta    = 1
+	goldenMaxDiffFrac = 0.0005
+)
+
+func goldenClose(gotPNG, wantPNG []byte) error {
+	got, err := png.Decode(bytes.NewReader(gotPNG))
+	if err != nil {
+		return fmt.Errorf("decode got: %w", err)
+	}
+	want, err := png.Decode(bytes.NewReader(wantPNG))
+	if err != nil {
+		return fmt.Errorf("decode golden: %w", err)
+	}
+	if got.Bounds() != want.Bounds() {
+		return fmt.Errorf("size %v, golden %v", got.Bounds(), want.Bounds())
+	}
+	b := got.Bounds()
+	var diffPx, maxDelta int
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			g := color.NRGBAModel.Convert(got.At(x, y)).(color.NRGBA)
+			w := color.NRGBAModel.Convert(want.At(x, y)).(color.NRGBA)
+			d := max(absDiff(g.R, w.R), absDiff(g.G, w.G), absDiff(g.B, w.B), absDiff(g.A, w.A))
+			if d > 0 {
+				diffPx++
+				maxDelta = max(maxDelta, d)
+			}
+		}
+	}
+	total := b.Dx() * b.Dy()
+	if maxDelta > goldenMaxDelta || float64(diffPx) > goldenMaxDiffFrac*float64(total) {
+		return fmt.Errorf("max channel delta %d (limit %d), %d of %d pixels differ (limit %.3f%%)",
+			maxDelta, goldenMaxDelta, diffPx, total, goldenMaxDiffFrac*100)
+	}
+	return nil
+}
+
+func absDiff(a, b uint8) int {
+	if a > b {
+		return int(a - b)
+	}
+	return int(b - a)
+}
+
+func TestGoldenCloseRejectsVisibleChange(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 100, 100))
+	for i := range img.Pix {
+		img.Pix[i] = 0x80
+	}
+	enc := func(m image.Image) []byte {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, m); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	base := enc(img)
+
+	// Rounding noise on one pixel: accepted (1 of 10000 = 0.01% < 0.05%).
+	noisy := image.NewNRGBA(img.Rect)
+	copy(noisy.Pix, img.Pix)
+	noisy.Pix[0]++
+	if err := goldenClose(enc(noisy), base); err != nil {
+		t.Errorf("1-level delta on one pixel rejected: %v", err)
+	}
+	// A 2-level change on one pixel: rejected.
+	noisy.Pix[0]++
+	if goldenClose(enc(noisy), base) == nil {
+		t.Error("2-level delta accepted")
+	}
+	// 1-level noise on 1% of pixels: rejected.
+	spread := image.NewNRGBA(img.Rect)
+	copy(spread.Pix, img.Pix)
+	for i := 0; i < 100; i++ {
+		spread.Pix[i*4]++
+	}
+	if goldenClose(enc(spread), base) == nil {
+		t.Error("1-level delta on 1% of pixels accepted")
+	}
+	// Different size: rejected.
+	if goldenClose(enc(image.NewNRGBA(image.Rect(0, 0, 99, 100))), base) == nil {
+		t.Error("size change accepted")
 	}
 }
