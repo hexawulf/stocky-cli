@@ -85,7 +85,12 @@ func renderEntry(snapDir string, e entry, ver string) (*image.RGBA, []byte) {
 		fatalf("size %s: %v", e.size, err)
 	}
 	img, _, err := render.Card(snap, render.Options{
-		Width: w, Height: h, Scale: e.scale, Theme: e.theme, Accent: "auto", Version: ver,
+		Width:   w,
+		Height:  h,
+		Scale:   e.scale,
+		Theme:   e.theme,
+		Accent:  "auto",
+		Version: ver,
 	})
 	if err != nil {
 		fatalf("render %s: %v", e.file, err)

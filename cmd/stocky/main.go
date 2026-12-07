@@ -78,23 +78,50 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.Usage = func() { printUsage(stderr) }
 
 	var (
-		output, sizeStr, theme, accent, title, footer, logoPath string
-		hideList, onlyList, fromJSON, rootDir, shareServer      string
-		scale                                                   int
-		timeout                                                 time.Duration
-		listThemes, showHostname, jsonOut, textOut, noProbes    bool
-		force, quiet, verbose, showVer, shareMode, yes, copyURL bool
+		output       string
+		sizeStr      string
+		scale        int
+		theme        string
+		listThemes   bool
+		accent       string
+		title        string
+		footer       string
+		logoPath     string
+		hideList     string
+		onlyList     string
+		showHostname bool
+		jsonOut      bool
+		fromJSON     string
+		textOut      bool
+		noProbes     bool
+		timeout      time.Duration
+		force        bool
+		quiet        bool
+		verbose      bool
+		showVer      bool
+		rootDir      string
+		shareMode    bool
+		yes          bool
+		copyURL      bool
+		shareServer  string
 	)
 
 	for _, f := range []struct {
 		p    *string
 		n, d string
 	}{
-		{&output, "o", ""}, {&output, "output", ""}, {&sizeStr, "s", "og"}, {&sizeStr, "size", "og"},
-		{&theme, "t", "midnight"}, {&theme, "theme", "midnight"}, {&accent, "accent", "auto"},
-		{&title, "title", ""}, {&footer, "footer", ""}, {&logoPath, "logo", ""},
-		{&hideList, "hide", ""}, {&onlyList, "only", ""}, {&fromJSON, "from-json", ""},
-		{&rootDir, "root", ""}, {&shareServer, "server", defaultShareServer()},
+		{&output, "o", ""}, {&output, "output", ""},
+		{&sizeStr, "s", "og"}, {&sizeStr, "size", "og"},
+		{&theme, "t", "midnight"}, {&theme, "theme", "midnight"},
+		{&accent, "accent", "auto"},
+		{&title, "title", ""},
+		{&footer, "footer", ""},
+		{&logoPath, "logo", ""},
+		{&hideList, "hide", ""},
+		{&onlyList, "only", ""},
+		{&fromJSON, "from-json", ""},
+		{&rootDir, "root", ""},
+		{&shareServer, "server", defaultShareServer()},
 	} {
 		fs.StringVar(f.p, f.n, f.d, "")
 	}
@@ -102,10 +129,18 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		p *bool
 		n string
 	}{
-		{&listThemes, "list-themes"}, {&showHostname, "show-hostname"}, {&jsonOut, "json"},
-		{&textOut, "text"}, {&noProbes, "no-probes"}, {&force, "f"}, {&force, "force"},
-		{&quiet, "q"}, {&quiet, "quiet"}, {&verbose, "v"}, {&verbose, "verbose"},
-		{&showVer, "version"}, {&shareMode, "share"}, {&yes, "yes"}, {&copyURL, "copy"},
+		{&listThemes, "list-themes"},
+		{&showHostname, "show-hostname"},
+		{&jsonOut, "json"},
+		{&textOut, "text"},
+		{&noProbes, "no-probes"},
+		{&force, "f"}, {&force, "force"},
+		{&quiet, "q"}, {&quiet, "quiet"},
+		{&verbose, "v"}, {&verbose, "verbose"},
+		{&showVer, "version"},
+		{&shareMode, "share"},
+		{&yes, "yes"},
+		{&copyURL, "copy"},
 	} {
 		fs.BoolVar(f.p, f.n, false, "")
 	}

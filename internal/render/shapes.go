@@ -180,6 +180,16 @@ func blendOver16(d []byte, sr, sg, sb, sa, invA uint32) {
 	d[3] = uint8(((uint32(d[3])*0x101*invA + sa) / 0xffff) >> 8)
 }
 
+// scaleRGBA16 widens col to 16 bits per channel and scales it by the
+// 16-bit coverage ma, giving the premultiplied source terms for blendOver16.
+func scaleRGBA16(col color.RGBA, ma uint32) (r, g, b, a uint32) {
+	r = uint32(col.R) * 0x101 * ma
+	g = uint32(col.G) * 0x101 * ma
+	b = uint32(col.B) * 0x101 * ma
+	a = uint32(col.A) * 0x101 * ma
+	return r, g, b, a
+}
+
 func fillOpaqueSpan(row []byte, n int, col color.RGBA) {
 	end := n * 4
 	row[0], row[1], row[2], row[3] = col.R, col.G, col.B, 0xff
@@ -204,7 +214,7 @@ func fillRowSpan(dst *image.RGBA, x0, x1, dy int, col color.RGBA, ma uint32, opa
 		}
 		return
 	}
-	sr, sg, sb, sa := uint32(col.R)*0x101*ma, uint32(col.G)*0x101*ma, uint32(col.B)*0x101*ma, uint32(col.A)*0x101*ma
+	sr, sg, sb, sa := scaleRGBA16(col, ma)
 	invA := 0xffff - sa/0xffff
 	for i := 0; i < n*4; i += 4 {
 		blendOver16(span[i:i+4], sr, sg, sb, sa, invA)
@@ -230,31 +240,50 @@ func rasterizeRoundedUniform(dst *image.RGBA, bounds image.Rectangle, ox, oy, w,
 	ras.Draw(dst, bounds, image.NewUniform(col), image.Point{})
 }
 
-func computeNineSlice(x, y, w, h, r, sw float64, stroke bool) (bx, by, bw, bh, leftW, topH, cutX, cutY int, rc float64) {
-	rc = math.Min(r, math.Min(w/2, h/2))
-	margin, pad := 0.0, rc+1
+// nineSlice describes how a rounded rectangle is split for drawing: the
+// pixel box it covers, the size of the top-left corner patch, and how many
+// straight interior columns and rows are cut out of the rasterized part.
+type nineSlice struct {
+	bx, by     int     // pixel box origin
+	bw, bh     int     // pixel box size
+	leftW      int     // width of the left corner patch
+	topH       int     // height of the top corner patch
+	cutX, cutY int     // interior columns and rows filled without rasterizing
+	rc         float64 // corner radius clamped to the rectangle
+}
+
+func computeNineSlice(x, y, w, h, r, sw float64, stroke bool) nineSlice {
+	var ns nineSlice
+	ns.rc = math.Min(r, math.Min(w/2, h/2))
+	margin, pad := 0.0, ns.rc+1
 	if stroke {
-		margin, pad = sw, math.Max(rc, sw)+1
+		margin, pad = sw, math.Max(ns.rc, sw)+1
 	}
-	bx, by = int(math.Floor(x-margin)), int(math.Floor(y-margin))
-	bw, bh = int(math.Ceil(x+w+margin))-bx, int(math.Ceil(y+h+margin))-by
-	if bw <= 0 || bh <= 0 {
-		return
+	ns.bx = int(math.Floor(x - margin))
+	ns.by = int(math.Floor(y - margin))
+	ns.bw = int(math.Ceil(x+w+margin)) - ns.bx
+	ns.bh = int(math.Ceil(y+h+margin)) - ns.by
+	if ns.bw <= 0 || ns.bh <= 0 {
+		return ns
 	}
 	lx, rx := int(math.Ceil(x+pad)), int(math.Floor(x+w-pad))
 	ty, by2 := int(math.Ceil(y+pad)), int(math.Floor(y+h-pad))
-	leftW, topH = bw, bh
+	ns.leftW, ns.topH = ns.bw, ns.bh
 	if rx-lx > 1 {
-		cutX, leftW = rx-lx-1, lx-bx
+		ns.cutX = rx - lx - 1
+		ns.leftW = lx - ns.bx
 	}
 	if by2-ty > 1 {
-		cutY, topH = by2-ty-1, ty-by
+		ns.cutY = by2 - ty - 1
+		ns.topH = ty - ns.by
 	}
-	return
+	return ns
 }
 
 func drawUniformRoundedRect(dst *image.RGBA, x, y, w, h, r, sw float64, col color.RGBA, stroke bool) {
-	bx, by, bw, bh, leftW, topH, cutX, cutY, rc := computeNineSlice(x, y, w, h, r, sw, stroke)
+	ns := computeNineSlice(x, y, w, h, r, sw, stroke)
+	bx, by, bw, bh := ns.bx, ns.by, ns.bw, ns.bh
+	leftW, topH, cutX, cutY, rc := ns.leftW, ns.topH, ns.cutX, ns.cutY, ns.rc
 	if bw <= 0 || bh <= 0 {
 		return
 	}
@@ -318,7 +347,7 @@ func drawUniformRoundedRect(dst *image.RGBA, x, y, w, h, r, sw float64, col colo
 				continue
 			}
 			opaque := ma == 0xffff && col.A == 0xff
-			sr, sg, sb, sa := uint32(col.R)*0x101*ma, uint32(col.G)*0x101*ma, uint32(col.B)*0x101*ma, uint32(col.A)*0x101*ma
+			sr, sg, sb, sa := scaleRGBA16(col, ma)
 			invA := 0xffff - sa/0xffff
 			for dy := vy0; dy < vy1; dy++ {
 				i := dst.PixOffset(dx, dy)
@@ -348,7 +377,9 @@ func fillGradientRoundedRect(dst *image.RGBA, x, y, w, h, r float64, c0, c1 colo
 	if w <= 0 || h <= 0 {
 		return
 	}
-	bx, by, bw, bh, leftW, topH, cutX, cutY, rc := computeNineSlice(x, y, w, h, r, 0, false)
+	ns := computeNineSlice(x, y, w, h, r, 0, false)
+	bx, by, bw, bh := ns.bx, ns.by, ns.bw, ns.bh
+	leftW, topH, cutX, cutY, rc := ns.leftW, ns.topH, ns.cutX, ns.cutY, ns.rc
 	if bw <= 0 || bh <= 0 {
 		return
 	}
@@ -367,16 +398,21 @@ func fillGradientRoundedRect(dst *image.RGBA, x, y, w, h, r float64, c0, c1 colo
 
 	invW, invH := 0.55/float64(max(bw, 1)), 0.45/float64(max(bh, 1))
 	r0, g0, b0 := float64(c0.R), float64(c0.G), float64(c0.B)
-	dr, dg, dbCol := float64(c1.R)-r0, float64(c1.G)-g0, float64(c1.B)-b0
+	dr := float64(c1.R) - r0
+	dg := float64(c1.G) - g0
+	dbCol := float64(c1.B) - b0
 	px0, px1, py0, py1 := x0-bx, x1-bx, y0-by, y1-by
-	midXEnd, midYEnd, dxBase := leftW+cutX+1, topH+cutY+1, bx-db.Min.X
+	midXEnd, midYEnd := leftW+cutX+1, topH+cutY+1
+	dxBase := bx - db.Min.X
 
 	blendGradPixel := func(dRow []byte, px int, ty float64, a uint8) {
 		if a == 0 {
 			return
 		}
 		t := float64(px)*invW + ty
-		sr, sg, sb := uint8(r0+dr*t), uint8(g0+dg*t), uint8(b0+dbCol*t)
+		sr := uint8(r0 + dr*t)
+		sg := uint8(g0 + dg*t)
+		sb := uint8(b0 + dbCol*t)
 		di := (dxBase + px) * 4
 		if a == 0xff {
 			dRow[di], dRow[di+1], dRow[di+2], dRow[di+3] = sr, sg, sb, 0xff

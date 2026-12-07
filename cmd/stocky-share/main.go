@@ -89,7 +89,11 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	st, code := openShareStore(share.StoreConfig{DataDir: dataDir, MinFree: minFree, MaxStore: maxStore}, stderr)
+	st, code := openShareStore(share.StoreConfig{
+		DataDir:  dataDir,
+		MinFree:  minFree,
+		MaxStore: maxStore,
+	}, stderr)
 	if code != 0 {
 		return code
 	}
@@ -103,14 +107,22 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	// In --dev-static mode (or --public-url auto), default publicURL to the bound
 	// loopback address so ephemeral :0 ports work out of the box in E2E tests.
 	publicURLSet := os.Getenv("STOCKY_SHARE_PUBLIC_URL") != ""
-	fs.Visit(func(f *flag.Flag) { publicURLSet = publicURLSet || f.Name == "public-url" })
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "public-url" {
+			publicURLSet = true
+		}
+	})
 	if strings.EqualFold(publicURL, "auto") || (devStatic != "" && !publicURLSet) {
 		publicURL = "http://" + ln.Addr().String()
 	}
 
 	srv := NewServer(ServerConfig{
-		Store: st, PublicURL: publicURL, TrustProxy: trustProxy,
-		Version: version, DevStatic: devStatic, LogWriter: stdout,
+		Store:      st,
+		PublicURL:  publicURL,
+		TrustProxy: trustProxy,
+		Version:    version,
+		DevStatic:  devStatic,
+		LogWriter:  stdout,
 	})
 	httpSrv := &http.Server{
 		Handler:           srv.Handler(),

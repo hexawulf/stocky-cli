@@ -600,7 +600,14 @@ func extractMeters(snap *snapshot.Snapshot, opts Options, th Theme, accent color
 	var out []MeterItem
 	makeMeter := func(name, label string, used, total uint64, hasUsage bool, usedSub, capSub string) MeterItem {
 		if !hasUsage {
-			return MeterItem{Name: name, Label: label, Percent: -1, RightText: formatBytes(total), SubText: capSub, FillColor: accent}
+			return MeterItem{
+				Name:      name,
+				Label:     label,
+				Percent:   -1,
+				RightText: formatBytes(total),
+				SubText:   capSub,
+				FillColor: accent,
+			}
 		}
 		pct := math.Min(100, float64(used)/float64(total)*100)
 		fill := accent
@@ -609,7 +616,14 @@ func extractMeters(snap *snapshot.Snapshot, opts Options, th Theme, accent color
 		} else if pct >= 80 {
 			fill = th.Warn
 		}
-		return MeterItem{Name: name, Label: label, Percent: pct, RightText: fmt.Sprintf("%.0f%%", pct), SubText: usedSub, FillColor: fill}
+		return MeterItem{
+			Name:      name,
+			Label:     label,
+			Percent:   pct,
+			RightText: fmt.Sprintf("%.0f%%", pct),
+			SubText:   usedSub,
+			FillColor: fill,
+		}
 	}
 	if m := snap.MemorySummary; m != nil && m.TotalBytes > 0 && fieldAllowed("memory", opts) {
 		out = append(out, makeMeter("memory", "MEMORY", m.UsedBytes, m.TotalBytes, m.UsedBytes > 0,
@@ -620,7 +634,9 @@ func extractMeters(snap *snapshot.Snapshot, opts Options, th Theme, accent color
 			formatBytes(m.SwapUsedBytes)+" / "+formatBytes(m.SwapTotalBytes), "Configured swap / zram"))
 	}
 	if d := snap.Disk; d != nil && d.TotalBytes > 0 && fieldAllowed("disk", opts) {
-		lbl, usedSub, capSub := "DISK", formatBytes(d.UsedBytes)+" / "+formatBytes(d.TotalBytes), "Total storage"
+		lbl := "DISK"
+		usedSub := formatBytes(d.UsedBytes) + " / " + formatBytes(d.TotalBytes)
+		capSub := "Total storage"
 		if d.Mount != "" {
 			lbl = "DISK (" + d.Mount + ")"
 		}

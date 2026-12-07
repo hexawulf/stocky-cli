@@ -48,7 +48,9 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 	// Pre-read Synology and machine model so dependent collectors (CPU, GPU, Disk) can use them.
 	syno, isSyno := detectSynology(fsys)
 	model, vendor, board := readMachineLinux(fsys, syno, isSyno)
-	snap.Model, snap.Vendor, snap.Board = model, vendor, board
+	snap.Model = model
+	snap.Vendor = vendor
+	snap.Board = board
 
 	tasks := []task{
 		{"os", func(_ context.Context) bool {
