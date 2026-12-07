@@ -1,0 +1,73 @@
+{
+  "schema": "stocky.card/1",
+  "collector": "stocky-cli 0.1.0",
+  "collectedAt": "2026-12-07",
+  "model": "ThinkPad T14s Gen 5",
+  "vendor": "LENOVO",
+  "board": "21M1CTO1WW",
+  "os": {
+    "name": "Arch Linux",
+    "id": "arch",
+    "pretty": "Arch Linux",
+    "kernel": "6.12.9-arch1-1"
+  },
+  "platform": "x86_64",
+  "uptimeSeconds": 19800,
+  "cpuSummary": {
+    "model": "AMD Ryzen 7 PRO 8840U",
+    "physicalCores": 8,
+    "logicalCores": 16,
+    "maxMhz": 5100
+  },
+  "gpus": [
+    {
+      "name": "AMD Radeon 780M",
+      "vendor": "AMD"
+    }
+  ],
+  "memorySummary": {
+    "totalBytes": 33285996544,
+    "usedBytes": 11274289152,
+    "swapTotalBytes": 8589934592,
+    "swapUsedBytes": 0
+  },
+  "disk": {
+    "mount": "/",
+    "totalBytes": 1000204886016,
+    "usedBytes": 382450319360,
+    "fsType": "btrfs"
+  },
+  "displays": [
+    {
+      "resolution": "2880x1800",
+      "refreshHz": 120
+    }
+  ],
+  "desktop": {
+    "name": "Hyprland",
+    "session": "wayland"
+  },
+  "terminal": "Ghostty",
+  "shell": "zsh",
+  "init": "systemd",
+  "packages": [
+    {
+      "manager": "pacman",
+      "count": 984
+    },
+    {
+      "manager": "flatpak",
+      "count": 14
+    }
+  ],
+  "temperatureC": 51.5,
+  "battery": {
+    "percent": 74,
+    "status": "Discharging"
+  },
+  "load": [
+    1.12,
+    0.94,
+    0.88
+  ]
+}

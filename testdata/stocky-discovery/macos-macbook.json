@@ -1,0 +1,17 @@
+{
+  "schema": "stocky.discovery/2",
+  "collector": "stocky-collect 2.2.0",
+  "collectedAt": "2026-10-05T09:00:00+08:00",
+  "host": {"hostname": "dev-macbook", "machineIdHash": "sha256:2af9371cca8b4329c3263df729261954fcad41cc4266248194d19e405a46ca5e", "platform": "x86_64", "virtual": false, "virtualType": "bare-metal", "model": "Apple MacBook Pro (MacBookPro16,2)", "os": {"name": "macOS", "version": "15.4.1 (24E263)", "kernel": "6.8.0"}, "uptimeSeconds": 3600, "cpuSummary": {"model": "Intel(R) Core(TM) i5-1038NG7 CPU @ 2.00GHz", "physicalCores": 4, "logicalCores": 8, "maxMhz": 2000}, "memorySummary": {"totalBytes": 17179869184, "swapBytes": 1073741824, "zramBytes": 0}, "storageSummary": {"totalBytes": 500277792768, "driveCount": 1}, "smartSummary": {"status": "ok", "unhealthyDrives": []}},
+  "items": [
+    {"kind": "system", "vendor": "Apple", "model": "Apple MacBook Pro (MacBookPro16,2)", "serial": "C02TEST00001", "raw": {"modelId": "MacBookPro16,2"}},
+    {"kind": "cpu", "vendor": "Intel", "model": "Intel(R) Core(TM) i5-1038NG7 CPU @ 2.00GHz", "raw": {"cores": "4", "architecture": "x86_64"}},
+    {"kind": "memory", "vendor": "Samsung", "model": "K4UBE3D4AA-MGCL", "sizeBytes": 8589934592, "memoryType": "LPDDR4X", "speedMTs": 3733, "slot": "BANK 0/ChannelA-DIMM0"},
+    {"kind": "memory", "vendor": "Samsung", "model": "K4UBE3D4AA-MGCL", "sizeBytes": 8589934592, "memoryType": "LPDDR4X", "speedMTs": 3733, "slot": "BANK 2/ChannelB-DIMM0"},
+    {"kind": "drive", "model": "APPLE SSD AP0512N", "serial": "C02SSD000001", "sizeBytes": 500277792768, "interface": "nvme", "removable": false, "smartStatus": "PASSED", "raw": {"name": "disk0"}},
+    {"kind": "gpu", "vendor": "Intel", "model": "Intel Iris Plus Graphics", "vramBytes": 1610612736, "bus": "pci", "onboard": true},
+    {"kind": "nic", "model": "Wi-Fi", "serial": "aa:bb:cc:11:22:33", "bus": "pci", "onboard": true, "raw": {"interface": "en0"}}
+  ],
+  "skipped": [],
+  "warnings": []
+}

@@ -1,0 +1,79 @@
+{
+  "schema": "stocky.card/1",
+  "collector": "stocky-cli 0.1.0",
+  "collectedAt": "2026-12-07",
+  "model": "MSI MAG B650 TOMAHAWK",
+  "vendor": "MSI",
+  "board": "MS-7D75",
+  "os": {
+    "name": "Fedora Linux",
+    "version": "45",
+    "id": "fedora",
+    "pretty": "Fedora Linux 45 (Workstation)",
+    "kernel": "6.14.2-300.fc45.x86_64"
+  },
+  "platform": "x86_64",
+  "uptimeSeconds": 43200,
+  "cpuSummary": {
+    "model": "Intel Core i7-14700K",
+    "physicalCores": 20,
+    "logicalCores": 28,
+    "maxMhz": 5600
+  },
+  "gpus": [
+    {
+      "name": "NVIDIA GeForce RTX 4070",
+      "vendor": "NVIDIA",
+      "vramBytes": 12884901888
+    },
+    {
+      "name": "Intel UHD Graphics 770",
+      "vendor": "Intel"
+    }
+  ],
+  "memorySummary": {
+    "totalBytes": 67377299456,
+    "usedBytes": 19058917376,
+    "swapTotalBytes": 8589934592,
+    "swapUsedBytes": 0
+  },
+  "disk": {
+    "mount": "/",
+    "totalBytes": 2000398934016,
+    "usedBytes": 742123456789,
+    "fsType": "btrfs"
+  },
+  "displays": [
+    {
+      "resolution": "3840x2160",
+      "refreshHz": 144
+    },
+    {
+      "resolution": "2560x1440",
+      "refreshHz": 60
+    }
+  ],
+  "desktop": {
+    "name": "GNOME",
+    "session": "wayland"
+  },
+  "terminal": "GNOME Terminal",
+  "shell": "bash",
+  "init": "systemd",
+  "packages": [
+    {
+      "manager": "rpm",
+      "count": 2184
+    },
+    {
+      "manager": "flatpak",
+      "count": 32
+    }
+  ],
+  "temperatureC": 48.0,
+  "load": [
+    0.85,
+    1.02,
+    0.91
+  ]
+}

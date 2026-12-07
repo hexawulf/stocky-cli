@@ -1,0 +1,6 @@
+NAME="Raspbian GNU/Linux"
+VERSION_ID="12"
+VERSION_CODENAME=bookworm
+ID=raspbian
+ID_LIKE=debian
+PRETTY_NAME="Raspberry Pi OS Lite 12 (bookworm)"

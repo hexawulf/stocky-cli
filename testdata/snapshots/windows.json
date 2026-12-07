@@ -1,0 +1,58 @@
+{
+  "schema": "stocky.card/1",
+  "collector": "stocky-cli 0.1.0",
+  "collectedAt": "2026-12-07",
+  "model": "ASUS ROG STRIX B650E-F",
+  "vendor": "ASUSTeK",
+  "os": {
+    "name": "Windows 11 Pro",
+    "version": "24H2 (build 26200)",
+    "id": "windows",
+    "pretty": "Windows 11 Pro 24H2",
+    "kernel": "NT 10.0.26200"
+  },
+  "platform": "x86_64",
+  "uptimeSeconds": 64800,
+  "cpuSummary": {
+    "model": "AMD Ryzen 9 9950X 16-Core Processor",
+    "physicalCores": 16,
+    "logicalCores": 32,
+    "maxMhz": 5700
+  },
+  "gpus": [
+    {
+      "name": "NVIDIA GeForce RTX 4080 SUPER",
+      "vendor": "NVIDIA",
+      "vramBytes": 17179869184
+    }
+  ],
+  "memorySummary": {
+    "totalBytes": 68719476736,
+    "usedBytes": 23622320128,
+    "swapTotalBytes": 10737418240,
+    "swapUsedBytes": 536870912
+  },
+  "disk": {
+    "mount": "C:\\",
+    "totalBytes": 2000398934016,
+    "usedBytes": 891289600000,
+    "fsType": "NTFS"
+  },
+  "displays": [
+    {
+      "resolution": "3840x2160",
+      "refreshHz": 144
+    }
+  ],
+  "desktop": {
+    "name": "Explorer"
+  },
+  "terminal": "Windows Terminal",
+  "shell": "PowerShell",
+  "packages": [
+    {
+      "manager": "winget",
+      "count": 94
+    }
+  ]
+}

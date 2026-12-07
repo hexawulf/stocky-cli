@@ -1,0 +1,47 @@
+{
+  "schema": "stocky.card/1",
+  "collector": "stocky-cli 0.1.0",
+  "collectedAt": "2026-12-07",
+  "model": "Cloud KVM Instance",
+  "vendor": "QEMU",
+  "os": {
+    "name": "Debian GNU/Linux",
+    "version": "13",
+    "codename": "trixie",
+    "id": "debian",
+    "pretty": "Debian GNU/Linux 13 (trixie)",
+    "kernel": "6.12.12-amd64"
+  },
+  "platform": "x86_64",
+  "virtualType": "kvm",
+  "uptimeSeconds": 2419200,
+  "cpuSummary": {
+    "model": "AMD EPYC 7763 64-Core Processor",
+    "physicalCores": 2,
+    "logicalCores": 2,
+    "maxMhz": 2445
+  },
+  "memorySummary": {
+    "totalBytes": 4123168768,
+    "usedBytes": 1204768768
+  },
+  "disk": {
+    "mount": "/",
+    "totalBytes": 42949672960,
+    "usedBytes": 11811160064,
+    "fsType": "ext4"
+  },
+  "shell": "bash",
+  "init": "systemd",
+  "packages": [
+    {
+      "manager": "dpkg",
+      "count": 486
+    }
+  ],
+  "load": [
+    0.14,
+    0.18,
+    0.15
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "schema": "stocky.discovery/2",
+  "collector": "stocky-collect 2.2.0",
+  "collectedAt": "2026-10-05T09:00:00+08:00",
+  "host": {"hostname": "win-workstation", "machineIdHash": "sha256:ffdcea206a98c2bc39251f8a25e5c342eaee006309536434b23a2270bded60f4", "platform": "x86_64", "virtual": false, "virtualType": "bare-metal", "model": "ASUSTeK COMPUTER INC. ROG STRIX B550-F GAMING", "os": {"name": "Windows 11 Pro (WSL2)", "version": "10.0.26200", "kernel": "5.15.167.4-microsoft-standard-WSL2"}, "uptimeSeconds": 43200, "cpuSummary": {"model": "AMD Ryzen 7 5700X3D 8-Core Processor", "physicalCores": 8, "logicalCores": 16, "maxMhz": 3000}, "memorySummary": {"totalBytes": 68719476736, "swapBytes": 8589934592, "zramBytes": 0}, "storageSummary": {"totalBytes": 3000603820032, "driveCount": 2}, "smartSummary": {"status": "unknown", "unhealthyDrives": []}},
+  "items": [
+    {"kind": "gpu", "vendor": "NVIDIA", "model": "NVIDIA GeForce RTX 4070", "serial": "GPU-2b3c4d5e-6f7a-8b9c-0d1e-2f3a4b5c6d7e", "vramBytes": 12878610432, "bus": "pci", "slot": "00000000:0B:00.0"},
+    {"kind": "board", "vendor": "ASUSTeK COMPUTER INC.", "model": "ROG STRIX B550-F GAMING", "serial": "MB-SN-001122", "raw": {"version": "Rev X.0x"}},
+    {"kind": "cpu", "vendor": "AMD", "model": "AMD Ryzen 7 5700X3D 8-Core Processor", "raw": {"cores": "8", "architecture": "x86_64"}},
+    {"kind": "memory", "vendor": "Corsair", "model": "CMK64GX4M2E3200C16", "serial": "00000001", "sizeBytes": 34359738368, "memoryType": "DDR4", "speedMTs": 3200, "formFactor": "DIMM", "slot": "DIMM_A2", "raw": {"bank": "P0 CHANNEL A"}},
+    {"kind": "memory", "vendor": "Corsair", "model": "CMK64GX4M2E3200C16", "serial": "00000002", "sizeBytes": 34359738368, "memoryType": "DDR4", "speedMTs": 3200, "formFactor": "DIMM", "slot": "DIMM_B2", "raw": {"bank": "P0 CHANNEL B"}},
+    {"kind": "drive", "model": "Samsung SSD 980 PRO 1TB", "serial": "S5GXNX0R100001", "sizeBytes": 1000204886016, "interface": "nvme", "removable": false, "raw": {"name": "\\\\.\\PHYSICALDRIVE0", "interfaceType": "SCSI"}},
+    {"kind": "drive", "model": "Crucial MX500 2TB", "serial": "2142E5D00002", "sizeBytes": 2000398934016, "interface": "sata", "removable": false, "raw": {"name": "\\\\.\\PHYSICALDRIVE1", "interfaceType": "IDE"}},
+    {"kind": "nic", "vendor": "Realtek", "model": "Realtek PCIe 2.5GbE Family Controller", "serial": "aa:bb:cc:dd:ee:01", "bus": "pci", "onboard": true, "raw": {"interface": "Ethernet"}}
+  ],
+  "skipped": [],
+  "warnings": []
+}

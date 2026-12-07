@@ -1,0 +1,140 @@
+{
+  "schema": "stocky.card/1",
+  "collector": "stocky-cli 0.1.0",
+  "collectedAt": "2026-12-07",
+  "model": "Supermicro SuperWorkstation 7049GP-TRT Dual Socket Enterprise Tower Rev 2.1",
+  "vendor": "Supermicro Computer Inc.",
+  "board": "X11DPG-QT-Rev2",
+  "os": {
+    "name": "NixOS",
+    "version": "26.05pre",
+    "codename": "yarara",
+    "id": "nixos",
+    "pretty": "NixOS 26.05 (Yarara) Unstable Workstation Long Edition",
+    "kernel": "6.14.6-zen1-1-zen-custom-longkernel"
+  },
+  "platform": "x86_64",
+  "virtualType": "container (kubernetes)",
+  "uptimeSeconds": 15552000,
+  "cpuSummary": {
+    "model": "Intel(R) Xeon(R) Platinum 8490H Scalable Processor 60-Core Enterprise Edition @ 3.50GHz",
+    "physicalCores": 120,
+    "logicalCores": 240,
+    "maxMhz": 3500
+  },
+  "gpus": [
+    {
+      "name": "NVIDIA RTX 6000 Ada Generation Workstation PCIe",
+      "vendor": "NVIDIA",
+      "vramBytes": 51539607552
+    },
+    {
+      "name": "NVIDIA RTX 6000 Ada Generation Workstation PCIe",
+      "vendor": "NVIDIA",
+      "vramBytes": 51539607552
+    },
+    {
+      "name": "AMD Radeon PRO W7900 Dual Slot Edition",
+      "vendor": "AMD",
+      "vramBytes": 51539607552
+    },
+    {
+      "name": "ASPEED Technology Graphics Family BMC",
+      "vendor": "ASPEED"
+    }
+  ],
+  "memorySummary": {
+    "totalBytes": 549755813888,
+    "usedBytes": 312458870784,
+    "swapTotalBytes": 68719476736,
+    "swapUsedBytes": 4294967296
+  },
+  "disk": {
+    "mount": "/",
+    "totalBytes": 8001563222016,
+    "usedBytes": 5921156784291,
+    "fsType": "zfs",
+    "driveCount": 6
+  },
+  "displays": [
+    {
+      "resolution": "5120x2160",
+      "refreshHz": 120
+    },
+    {
+      "resolution": "3840x2160",
+      "refreshHz": 144
+    },
+    {
+      "resolution": "2560x1440",
+      "refreshHz": 165
+    }
+  ],
+  "desktop": {
+    "name": "KDE Plasma 6.4",
+    "session": "wayland"
+  },
+  "terminal": "WezTerm-Nightly",
+  "shell": "nushell",
+  "init": "systemd",
+  "packages": [
+    {
+      "manager": "nix-system",
+      "count": 1842
+    },
+    {
+      "manager": "nix-user",
+      "count": 412
+    },
+    {
+      "manager": "flatpak",
+      "count": 64
+    },
+    {
+      "manager": "snap",
+      "count": 12
+    },
+    {
+      "manager": "dpkg",
+      "count": 240
+    },
+    {
+      "manager": "rpm",
+      "count": 180
+    },
+    {
+      "manager": "pacman",
+      "count": 90
+    },
+    {
+      "manager": "apk",
+      "count": 45
+    },
+    {
+      "manager": "brew",
+      "count": 33
+    },
+    {
+      "manager": "cargo",
+      "count": 28
+    },
+    {
+      "manager": "pipx",
+      "count": 19
+    },
+    {
+      "manager": "npm",
+      "count": 14
+    }
+  ],
+  "temperatureC": 78.4,
+  "battery": {
+    "percent": 100,
+    "status": "Full"
+  },
+  "load": [
+    18.42,
+    16.91,
+    15.2
+  ]
+}

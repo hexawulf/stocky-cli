@@ -1,0 +1,43 @@
+{
+  "schema": "stocky.card/1",
+  "collector": "stocky-cli 0.1.0",
+  "collectedAt": "2026-12-07",
+  "model": "Synology DS423+",
+  "vendor": "Synology",
+  "os": {
+    "name": "Synology DSM",
+    "version": "7.4-80102",
+    "id": "dsm",
+    "pretty": "DSM 7.4-80102",
+    "kernel": "4.4.302+"
+  },
+  "platform": "x86_64",
+  "uptimeSeconds": 3888000,
+  "cpuSummary": {
+    "model": "Intel Celeron J4125",
+    "physicalCores": 4,
+    "logicalCores": 4,
+    "maxMhz": 2700
+  },
+  "memorySummary": {
+    "totalBytes": 8388608000,
+    "usedBytes": 5033164800,
+    "swapTotalBytes": 4294967296,
+    "swapUsedBytes": 301989888
+  },
+  "disk": {
+    "mount": "/volume1",
+    "totalBytes": 16003126444032,
+    "usedBytes": 14562845064069,
+    "fsType": "btrfs",
+    "driveCount": 4
+  },
+  "shell": "ash",
+  "init": "init",
+  "temperatureC": 41.0,
+  "load": [
+    0.62,
+    0.58,
+    0.54
+  ]
+}
