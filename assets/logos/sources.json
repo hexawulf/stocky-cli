@@ -53,7 +53,7 @@
     "variant": "monochrome-white",
     "badge": "none",
     "srcFile": "nixos.svg",
-    "maxDim": 1024,
+    "maxDim": 768,
     "artworkURL": "https://brand.nixos.org/logos/nixos-logomark-white-flat-recommended.svg",
     "policyURL": "https://raw.githubusercontent.com/NixOS/branding/main/README.md",
     "licence": "CC-BY-4.0",

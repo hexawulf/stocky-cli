@@ -55,18 +55,18 @@
       "artworkURL": "https://brand.nixos.org/logos/nixos-logomark-white-flat-recommended.svg",
       "badge": "none",
       "brand": "NixOS",
-      "height": 951,
+      "height": 713,
       "homepage": "https://nixos.org/",
       "id": "nixos",
       "licence": "CC-BY-4.0",
       "owner": "NixOS Project / NixOS Foundation",
-      "pngSHA256": "9ce96cf23ee02efb70c90a874e96d74d1cc10de59d7379c9db1bb35dc275d9bb",
+      "pngSHA256": "c038c83b96dfb25b760c85b18d95302bb74450c1923e0d14ba1961c294eb6e8f",
       "policyURL": "https://raw.githubusercontent.com/NixOS/branding/main/README.md",
       "retrieved": "2026-12-07",
       "srcSHA256": "58d2c9784aba95b82e24bc236b6394ca0ae1ca7865ee0b6cb3efcda48684df38",
       "trademark": "NixOS logo by the NixOS Project and contributors, licensed under CC BY 4.0.",
       "variant": "monochrome-white",
-      "width": 1024
+      "width": 768
     }
   ]
 }
