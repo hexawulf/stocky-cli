@@ -38,7 +38,15 @@ curl -fsSL https://linux-machine.com/install.sh \
   | STOCKY_VERIFY_ATTESTATION=1 sh -s -- --version 1.0.0 --dir ~/bin
 ```
 
-Run the same line again to upgrade. Uninstall with `rm ~/.local/bin/stocky`. On Windows, download the
+Run the same line again to upgrade. Uninstall with `rm ~/.local/bin/stocky`.
+
+Windows (PowerShell 5.1 & 7, SHA-256 verified):
+
+```powershell
+irm https://linux-machine.com/install.ps1 | iex
+```
+
+Options: `.\install.ps1 -Version 1.0.0 -Dir "$env:LOCALAPPDATA\Programs\stocky" -AddToPath -DryRun`. Or download the
 `windows-amd64` or `windows-arm64` zip from the [latest release](https://github.com/hexawulf/stocky-cli/releases/latest).
 
 Or do it by hand: download a release archive, verify its checksum and GitHub build attestation:
