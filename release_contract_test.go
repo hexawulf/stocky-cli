@@ -83,15 +83,42 @@ func TestReleaseContract(t *testing.T) {
 	must("dist build in gate", gate, `make dist`)
 	must("reproducible build diff", gate, `(?s)SHA256SUMS.*diff`)
 	must("E2E with STOCKY_BIN", gate, `STOCKY_BIN=.*stocky-linux-amd64`)
+	must("E2E with STOCKY_SHARE_BIN", gate, `STOCKY_SHARE_BIN=.*stocky-share-linux-amd64`)
+	must("stocky-share version check", gate, `stocky-share-linux-amd64 version`)
 
 	// Publish checks in release.yml.
 	must("rebuild in publish", pub, `make dist`)
+	must("stocky-share archive packaging", pub, `stocky-share-\$\{ver\}-\$\{target\}\.tar\.gz`)
+	must("stocky-share SELF-HOSTING doc", pub, `docs/SELF-HOSTING\.md`)
 	must("syft pinned", pub, `anchore/syft/cmd/syft@v[0-9.]+`)
 	must("cyclonedx output", pub, `cyclonedx-json=`)
 	must("SHA256SUMS", pub, `sha256sum .* > SHA256SUMS`)
 	must("attest-build-provenance v4", pub, `actions/attest-build-provenance@[0-9a-f]{40} # v4\.`)
 	must("release notes from CHANGELOG", pub, `CHANGELOG\.md`)
 	must("gh release create --verify-tag", pub, `(?s)gh release create .*--verify-tag`)
+
+	// Required check job names on main (renaming any blocks PRs).
+	for _, jobName := range []string{
+		"name: Lint, Format & Cross-OS Vet",
+		"name: Race Tests, Fuzz Smoke, Cross-Build & SBOM Dry Run",
+		"name: Vulnerability Scan (govulncheck, pinned)",
+		"name: Real Runner Smoke (${{ matrix.os }})",
+	} {
+		if !strings.Contains(c, jobName) {
+			t.Errorf("ci.yml missing required job name %q", jobName)
+		}
+	}
+
+	// Makefile must build stocky-share for linux/amd64 and linux/arm64.
+	mk, err := os.ReadFile("Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"dist/stocky-share-linux-amd64", "dist/stocky-share-linux-arm64"} {
+		if !strings.Contains(string(mk), target) {
+			t.Errorf("Makefile dist missing %s", target)
+		}
+	}
 
 	// CI parity: 4-OS run matrix + matching govulncheck and syft versions.
 	for _, runner := range []string{"ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest"} {

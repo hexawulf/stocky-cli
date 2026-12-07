@@ -4,13 +4,16 @@ VERSION ?= $(shell sed -n 's/^var version = "\([^"]*\)"/\1/p' cmd/stocky/main.go
 LDFLAGS := -s -w -X main.version=$(VERSION)
 BUILD   := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
 
-.PHONY: print-version build test gallery dist clean
+.PHONY: print-version build build-share test gallery dist clean
 
 print-version:
 	@echo $(VERSION)
 
 build:
 	$(BUILD) -o stocky ./cmd/stocky
+
+build-share:
+	$(BUILD) -o stocky-share ./cmd/stocky-share
 
 test:
 	go vet ./...
@@ -30,9 +33,11 @@ dist:
 	GOOS=darwin  GOARCH=arm64          $(BUILD) -o dist/stocky-darwin-arm64 ./cmd/stocky
 	GOOS=windows GOARCH=amd64          $(BUILD) -o dist/stocky-windows-amd64.exe ./cmd/stocky
 	GOOS=windows GOARCH=arm64          $(BUILD) -o dist/stocky-windows-arm64.exe ./cmd/stocky
-	cd dist && sha256sum stocky-* > SHA256SUMS
+	GOOS=linux   GOARCH=amd64          $(BUILD) -o dist/stocky-share-linux-amd64 ./cmd/stocky-share
+	GOOS=linux   GOARCH=arm64          $(BUILD) -o dist/stocky-share-linux-arm64 ./cmd/stocky-share
+	cd dist && LC_ALL=C sha256sum stocky-* > SHA256SUMS
 
 clean:
 	go clean
-	$(RM) stocky stocky.exe
+	$(RM) stocky stocky.exe stocky-share
 	$(RM) -r dist release
