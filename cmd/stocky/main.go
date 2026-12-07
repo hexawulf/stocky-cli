@@ -1,0 +1,511 @@
+// Command stocky collects privacy-safe machine specifications and renders them
+// as a shareable PNG spec card or versioned stocky.card/1 JSON snapshot.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"image"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/hexawulf/stocky-cli/internal/collect"
+	"github.com/hexawulf/stocky-cli/internal/privacy"
+	"github.com/hexawulf/stocky-cli/internal/render"
+	"github.com/hexawulf/stocky-cli/internal/snapshot"
+)
+
+// Single source of truth for the release version (read by Makefile and CI).
+var version = "0.1.0"
+
+const (
+	exitOK        = 0
+	exitRuntime   = 1
+	exitUsage     = 2
+	exitOverwrite = 3
+	exitPrivacy   = 4
+	exitInput     = 5
+)
+
+var reSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+func main() {
+	enableConsoleVT()
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "version", "--version":
+			fmt.Fprintf(stdout, "stocky %s\n", version)
+			return exitOK
+		case "help", "-h", "--help":
+			printUsage(stdout)
+			return exitOK
+		case "collect", "push":
+			fmt.Fprintln(stderr, "planned for stocky-cli 0.2; today use Stocky's tools/stocky-collect.sh")
+			return exitUsage
+		case "card":
+			args = args[1:]
+		default:
+			if !strings.HasPrefix(args[0], "-") {
+				fmt.Fprintf(stderr, "unknown command %q (run 'stocky help' for usage)\n", args[0])
+				return exitUsage
+			}
+		}
+	}
+	return runCard(args, stdin, stdout, stderr)
+}
+
+func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	totalStart := time.Now()
+	fs := flag.NewFlagSet("stocky card", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { printUsage(stderr) }
+
+	var (
+		output       string
+		sizeStr      string
+		scale        int
+		theme        string
+		listThemes   bool
+		accent       string
+		title        string
+		footer       string
+		logoPath     string
+		hideList     string
+		onlyList     string
+		showHostname bool
+		jsonOut      bool
+		fromJSON     string
+		textOut      bool
+		noProbes     bool
+		timeout      time.Duration
+		force        bool
+		quiet        bool
+		verbose      bool
+		showVer      bool
+		rootDir      string
+	)
+
+	fs.StringVar(&output, "o", "", "")
+	fs.StringVar(&output, "output", "", "")
+	fs.StringVar(&sizeStr, "s", "og", "")
+	fs.StringVar(&sizeStr, "size", "og", "")
+	fs.IntVar(&scale, "scale", 2, "")
+	fs.StringVar(&theme, "t", "midnight", "")
+	fs.StringVar(&theme, "theme", "midnight", "")
+	fs.BoolVar(&listThemes, "list-themes", false, "")
+	fs.StringVar(&accent, "accent", "auto", "")
+	fs.StringVar(&title, "title", "", "")
+	fs.StringVar(&footer, "footer", "", "")
+	fs.StringVar(&logoPath, "logo", "", "")
+	fs.StringVar(&hideList, "hide", "", "")
+	fs.StringVar(&onlyList, "only", "", "")
+	fs.BoolVar(&showHostname, "show-hostname", false, "")
+	fs.BoolVar(&jsonOut, "json", false, "")
+	fs.StringVar(&fromJSON, "from-json", "", "")
+	fs.BoolVar(&textOut, "text", false, "")
+	fs.BoolVar(&noProbes, "no-probes", false, "")
+	fs.DurationVar(&timeout, "timeout", collect.DefaultTimeout, "")
+	fs.BoolVar(&force, "f", false, "")
+	fs.BoolVar(&force, "force", false, "")
+	fs.BoolVar(&quiet, "q", false, "")
+	fs.BoolVar(&quiet, "quiet", false, "")
+	fs.BoolVar(&verbose, "v", false, "")
+	fs.BoolVar(&verbose, "verbose", false, "")
+	fs.BoolVar(&showVer, "version", false, "")
+	fs.StringVar(&rootDir, "root", "", "")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		return exitUsage
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "unexpected argument %q\n", fs.Arg(0))
+		return exitUsage
+	}
+	if showVer {
+		fmt.Fprintf(stdout, "stocky %s\n", version)
+		return exitOK
+	}
+
+	colorize := shouldColorize(stdout)
+	if listThemes {
+		fmt.Fprint(stdout, render.FormatThemeList(colorize))
+		return exitOK
+	}
+
+	// Validate flag values early so usage errors always exit 2.
+	w, h, err := render.ParseSize(sizeStr)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	if scale < 1 || scale > 4 {
+		fmt.Fprintf(stderr, "invalid --scale %d (must be 1..4)\n", scale)
+		return exitUsage
+	}
+	if _, ok := render.GetTheme(theme); !ok {
+		fmt.Fprintf(stderr, "unknown --theme %q (valid: %s)\n", theme, strings.Join(render.ThemeNames(), ", "))
+		return exitUsage
+	}
+	if accent != "" && !strings.EqualFold(accent, "auto") {
+		if _, err := render.ParseHexColor(accent); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitUsage
+		}
+	}
+	if len([]rune(strings.TrimSpace(footer))) > render.MaxFooterRunes {
+		fmt.Fprintf(stderr, "--footer exceeds %d characters\n", render.MaxFooterRunes)
+		return exitUsage
+	}
+	if timeout <= 0 {
+		fmt.Fprintln(stderr, "--timeout must be positive")
+		return exitUsage
+	}
+	if title != "" {
+		if err := privacy.ValidateString("title", title); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitPrivacy
+		}
+	}
+	if footer != "" {
+		if err := privacy.ValidateString("footer", footer); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitPrivacy
+		}
+	}
+
+	var logo image.Image
+	if logoPath != "" {
+		logo, err = render.LoadLogo(logoPath)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitInput
+		}
+	}
+
+	// Step 1: Collect or load snapshot.
+	collectStart := time.Now()
+	var (
+		snap    *snapshot.Snapshot
+		timings []collect.Timing
+	)
+	if fromJSON != "" {
+		raw, rerr := readSnapshotInput(fromJSON, stdin)
+		if rerr != nil {
+			fmt.Fprintln(stderr, rerr)
+			return exitCodeFor(rerr, exitInput)
+		}
+		snap, err = snapshot.Parse(raw, showHostname)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitCodeFor(err, exitInput)
+		}
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		cOpts := collect.Options{
+			Version:      version,
+			NoProbes:     noProbes,
+			ShowHostname: showHostname,
+		}
+		if rootDir != "" {
+			cOpts.RootFS = os.DirFS(rootDir)
+		}
+		snap, timings, err = collect.Collect(ctx, cOpts)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitCodeFor(err, exitRuntime)
+		}
+	}
+	collectDur := time.Since(collectStart)
+
+	if verbose {
+		for _, t := range timings {
+			fmt.Fprintf(stderr, "collector %-14s %6.2fms found=%v\n", t.Name, float64(t.Duration.Microseconds())/1000.0, t.Found)
+		}
+		fmt.Fprintf(stderr, "stage collect: %.2fms\n", float64(collectDur.Microseconds())/1000.0)
+	}
+
+	renderOpts := render.Options{
+		Width:   w,
+		Height:  h,
+		Scale:   scale,
+		Theme:   theme,
+		Accent:  accent,
+		Title:   title,
+		Footer:  footer,
+		Version: version,
+		Logo:    logo,
+		Hide:    parseCSVSet(hideList),
+		Only:    parseCSVSet(onlyList),
+	}
+
+	// --json mode: print JSON to stdout; only render if -o was also explicitly given.
+	if jsonOut {
+		rawJSON, jerr := snap.MarshalJSONIndent()
+		if jerr != nil {
+			fmt.Fprintln(stderr, jerr)
+			return exitCodeFor(jerr, exitRuntime)
+		}
+		_, _ = stdout.Write(rawJSON)
+		_, _ = stdout.Write([]byte("\n"))
+		if output == "" {
+			return exitOK
+		}
+	}
+
+	// --text mode: fastfetch-like terminal summary instead of PNG.
+	if textOut {
+		fmt.Fprint(stdout, render.FormatText(snap, renderOpts, colorize))
+		return exitOK
+	}
+
+	// Resolve default output path if omitted.
+	outPath := output
+	if outPath == "" {
+		outPath = defaultOutputPath(snap)
+	}
+	if outPath != "-" && !force {
+		if _, serr := os.Stat(outPath); serr == nil {
+			fmt.Fprintf(stderr, "refusing to overwrite existing file %q (pass -f/--force to overwrite)\n", outPath)
+			return exitOverwrite
+		}
+	}
+
+	// Step 2: Layout + Draw + Encode PNG.
+	renderStart := time.Now()
+	lay, err := render.ComputeLayout(snap, renderOpts)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	img, err := render.Draw(lay)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitRuntime
+	}
+	renderDur := time.Since(renderStart)
+
+	encStart := time.Now()
+	pngBytes, err := render.EncodePNG(img)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitRuntime
+	}
+	encDur := time.Since(encStart)
+
+	if verbose {
+		for _, s := range lay.DrawnStrings {
+			fmt.Fprintf(stderr, "drawn: %s\n", s)
+		}
+		fmt.Fprintf(stderr, "stage render: %.2fms\n", float64(renderDur.Microseconds())/1000.0)
+		fmt.Fprintf(stderr, "stage encode: %.2fms\n", float64(encDur.Microseconds())/1000.0)
+		fmt.Fprintf(stderr, "stage total:  %.2fms\n", float64(time.Since(totalStart).Microseconds())/1000.0)
+		if rss := readVMHWM(); rss != "" {
+			fmt.Fprintf(stderr, "peak rss:     %s\n", rss)
+		}
+	}
+
+	if outPath == "-" {
+		if _, err := stdout.Write(pngBytes); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitRuntime
+		}
+		return exitOK
+	}
+
+	if err := writeAtomic(outPath, pngBytes, force); err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitCodeFor(err, exitRuntime)
+	}
+	if !quiet {
+		fmt.Fprintf(stdout, "Wrote %s (%dx%d, %d bytes)\n", outPath, img.Bounds().Dx(), img.Bounds().Dy(), len(pngBytes))
+	}
+	return exitOK
+}
+
+func readSnapshotInput(path string, stdin io.Reader) ([]byte, error) {
+	lim := int64(snapshot.MaxInputBytes + 1)
+	var r io.Reader
+	if path == "-" {
+		r = io.LimitReader(stdin, lim)
+	} else {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, &snapshot.InputError{Err: err}
+		}
+		defer func() { _ = f.Close() }()
+		r = io.LimitReader(f, lim)
+	}
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, &snapshot.InputError{Err: err}
+	}
+	if len(data) > snapshot.MaxInputBytes {
+		return nil, &snapshot.InputError{Err: fmt.Errorf("input exceeds %d byte limit", snapshot.MaxInputBytes)}
+	}
+	return data, nil
+}
+
+func writeAtomic(dst string, data []byte, force bool) error {
+	dir := filepath.Dir(dst)
+	if !force {
+		if _, err := os.Stat(dst); err == nil {
+			return errRefuseOverwrite
+		}
+	}
+	tmp, err := os.CreateTemp(dir, ".stocky-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := func() { _ = os.Remove(tmpName) }
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := os.Rename(tmpName, dst); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
+}
+
+var errRefuseOverwrite = errors.New("refusing to overwrite existing file")
+
+func exitCodeFor(err error, fallback int) int {
+	var pe *snapshot.PrivacyError
+	if errors.As(err, &pe) {
+		return exitPrivacy
+	}
+	var ie *snapshot.InputError
+	if errors.As(err, &ie) {
+		return exitInput
+	}
+	if errors.Is(err, errRefuseOverwrite) {
+		return exitOverwrite
+	}
+	return fallback
+}
+
+func defaultOutputPath(snap *snapshot.Snapshot) string {
+	slug := "machine"
+	if snap.Model != "" {
+		s := strings.Trim(reSlug.ReplaceAllString(strings.ToLower(snap.Model), "-"), "-")
+		if s != "" {
+			if len(s) > 36 {
+				s = strings.TrimRight(s[:36], "-")
+			}
+			slug = s
+		}
+	}
+	date := strings.ReplaceAll(snap.CollectedAt, "-", "")
+	if len(date) != 8 {
+		date = time.Now().UTC().Format("20060102")
+	}
+	return fmt.Sprintf("./stocky-%s-%s.png", slug, date)
+}
+
+func parseCSVSet(raw string) map[string]bool {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	m := map[string]bool{}
+	for _, p := range strings.Split(raw, ",") {
+		if k := strings.ToLower(strings.TrimSpace(p)); k != "" {
+			m[k] = true
+		}
+	}
+	return m
+}
+
+func shouldColorize(w io.Writer) bool {
+	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
+		return false
+	}
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return (fi.Mode() & os.ModeCharDevice) != 0
+}
+
+func readVMHWM() string {
+	raw, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(line, "VmHWM:") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "VmHWM:"))
+		}
+	}
+	return ""
+}
+
+func printUsage(w io.Writer) {
+	fmt.Fprintf(w, `stocky %s — render a machine's specs as a shareable PNG card
+
+Usage:
+  stocky [card] [flags]      collect specs and render a PNG card (default)
+  stocky version             print version
+  stocky help                show this help
+  stocky collect | push      reserved for stocky-cli 0.2 (Stocky ingest)
+
+Output & Layout:
+  -o, --output PATH          output PNG path ("-" for stdout; default ./stocky-<model>-<YYYYMMDD>.png)
+  -s, --size PRESET|WxH      og (1200x630), hd (1920x1080), square (1080x1080), 4k (3840x2160), wide (1500x500)
+      --scale N              pixel scale factor 1-4 (default 2)
+  -t, --theme NAME           midnight | paper | ember | glacier (default midnight)
+      --list-themes          list available themes with colour swatches
+      --accent auto|#RRGGBB  distro accent or custom hex colour (default auto)
+      --title TEXT           override machine title on the card
+      --footer TEXT          centred footer caption (max 60 chars)
+      --logo FILE            user-supplied PNG/JPEG emblem image (max 4 MB)
+      --hide LIST            comma-separated fields to omit (e.g. gpu,packages,temperature)
+      --only LIST            comma-separated fields to include exclusively
+
+Data & Modes:
+      --json                 print stocky.card/1 JSON to stdout (render too only if -o is set)
+      --from-json FILE       render from stocky.card/1 or Stocky stocky.discovery/1|2 ("-" = stdin)
+      --text                 print a compact coloured terminal summary instead of PNG
+      --show-hostname        opt in to showing the hostname (privacy default: off)
+      --no-probes            skip optional external commands (lspci, rpm, system_profiler, winget)
+      --timeout DUR          global collection deadline (default 1.5s)
+
+General:
+  -f, --force                overwrite existing output file (default: refuse, exit 3)
+  -q, --quiet                suppress normal output
+  -v, --verbose              print per-collector timings and drawn strings to stderr
+      --version              print version
+
+Exit codes: 0 ok, 1 runtime, 2 usage, 3 refused overwrite, 4 privacy failed, 5 invalid input
+stocky-cli is a companion to Stocky: https://github.com/hexawulf/stocky
+`, version)
+}
