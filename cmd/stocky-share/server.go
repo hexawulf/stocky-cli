@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,29 +50,21 @@ type Server struct {
 
 // NewServer constructs a configured Server.
 func NewServer(cfg ServerConfig) *Server {
-	lim := cfg.Limiter
-	if lim == nil {
-		lim = share.NewLimiter()
+	if cfg.Limiter == nil {
+		cfg.Limiter = share.NewLimiter()
 	}
-	conc := max(1, cfg.Concurrency)
-	if cfg.Concurrency <= 0 {
+	conc := cfg.Concurrency
+	if conc <= 0 {
 		conc = min(max(1, runtime.NumCPU()), 2)
 	}
-	logW := cfg.LogWriter
-	if logW == nil {
-		logW = io.Discard
-	}
-	pub := strings.TrimRight(cfg.PublicURL, "/")
-	if pub == "" {
-		pub = share.DefaultPublicURL
-	}
-	ver := cfg.Version
-	if ver == "" {
-		ver = version
+	if cfg.LogWriter == nil {
+		cfg.LogWriter = io.Discard
 	}
 	return &Server{
-		store: cfg.Store, limiter: lim, publicURL: pub, trustProxy: cfg.TrustProxy,
-		version: ver, devStatic: cfg.DevStatic, renderSem: make(chan struct{}, conc), logW: logW,
+		store: cfg.Store, limiter: cfg.Limiter,
+		publicURL:  cmp.Or(strings.TrimRight(cfg.PublicURL, "/"), share.DefaultPublicURL),
+		trustProxy: cfg.TrustProxy, version: cmp.Or(cfg.Version, version),
+		devStatic: cfg.DevStatic, renderSem: make(chan struct{}, conc), logW: cfg.LogWriter,
 	}
 }
 
@@ -130,11 +123,19 @@ func (s *Server) fail(w http.ResponseWriter, event, id string, apiErr *share.API
 	s.log(event, id, apiErr.Status, time.Since(start), renderDur)
 }
 
+func (s *Server) failMsg(w http.ResponseWriter, event, id string, status int, code, msg string, start time.Time, renderDur time.Duration) {
+	s.fail(w, event, id, share.NewAPIError(status, code, msg, ""), start, renderDur)
+}
+
+func (s *Server) rejectMethod(w http.ResponseWriter, allow, event string, start time.Time) {
+	w.Header().Set("Allow", allow)
+	s.failMsg(w, event, "", http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", start, 0)
+}
+
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", http.MethodGet)
-		s.fail(w, "health", "", share.NewAPIError(http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", ""), start, 0)
+		s.rejectMethod(w, http.MethodGet, "health", start)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.version})
@@ -144,17 +145,16 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCreateCard(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		s.fail(w, "card_create", "", share.NewAPIError(http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", ""), start, 0)
+		s.rejectMethod(w, http.MethodPost, "card_create", start)
 		return
 	}
 	if err := share.ValidateContentType(r.Header.Get("Content-Type")); err != nil {
-		s.fail(w, "card_create", "", share.NewAPIError(http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json", ""), start, 0)
+		s.failMsg(w, "card_create", "", http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json", start, 0)
 		return
 	}
 	if ok, retry := s.limiter.AllowCreate(share.ClientIP(r, s.trustProxy)); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(retry.Seconds()))))
-		s.fail(w, "card_create", "", share.NewAPIError(http.StatusTooManyRequests, "rate_limited", "rate limit exceeded; retry later", ""), start, 0)
+		s.failMsg(w, "card_create", "", http.StatusTooManyRequests, "rate_limited", "rate limit exceeded; retry later", start, 0)
 		return
 	}
 
@@ -163,10 +163,10 @@ func (s *Server) handleCreateCard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {
-			s.fail(w, "card_create", "", share.NewAPIError(http.StatusRequestEntityTooLarge, "too_large", "request body exceeds 64 KiB limit", ""), start, 0)
+			s.failMsg(w, "card_create", "", http.StatusRequestEntityTooLarge, "too_large", "request body exceeds 64 KiB limit", start, 0)
 			return
 		}
-		s.fail(w, "card_create", "", share.NewAPIError(http.StatusBadRequest, "bad_request", "could not read request body", ""), start, 0)
+		s.failMsg(w, "card_create", "", http.StatusBadRequest, "bad_request", "could not read request body", start, 0)
 		return
 	}
 	dec, apiErr := share.DecodeAndValidate(body, s.version)
@@ -176,10 +176,10 @@ func (s *Server) handleCreateCard(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.store.CheckStorage(0); err != nil {
 		if errors.Is(err, share.ErrStorageFull) {
-			s.fail(w, "card_create", "", share.NewAPIError(http.StatusServiceUnavailable, "storage_full", "share storage is currently full", ""), start, 0)
+			s.failMsg(w, "card_create", "", http.StatusServiceUnavailable, "storage_full", "share storage is currently full", start, 0)
 			return
 		}
-		s.fail(w, "card_create", "", share.NewAPIError(http.StatusInternalServerError, "internal", "storage check failed", ""), start, 0)
+		s.failMsg(w, "card_create", "", http.StatusInternalServerError, "internal", "storage check failed", start, 0)
 		return
 	}
 
@@ -189,24 +189,24 @@ func (s *Server) handleCreateCard(w http.ResponseWriter, r *http.Request) {
 	case s.renderSem <- struct{}{}:
 		defer func() { <-s.renderSem }()
 	case <-ctx.Done():
-		s.fail(w, "card_create", "", share.NewAPIError(http.StatusServiceUnavailable, "internal", "server busy; try again", ""), start, 0)
+		s.failMsg(w, "card_create", "", http.StatusServiceUnavailable, "internal", "server busy; try again", start, 0)
 		return
 	}
 
 	renderStart := time.Now()
 	img, _, err := render.Card(dec.Snapshot, dec.RenderOpts)
 	if err != nil {
-		s.fail(w, "card_create", "", share.NewAPIError(http.StatusInternalServerError, "internal", "failed to render card", ""), start, time.Since(renderStart))
+		s.failMsg(w, "card_create", "", http.StatusInternalServerError, "internal", "failed to render card", start, time.Since(renderStart))
 		return
 	}
 	pngBytes, err := render.EncodePNG(img)
 	renderDur := time.Since(renderStart)
 	if err != nil {
-		s.fail(w, "card_create", "", share.NewAPIError(http.StatusInternalServerError, "internal", "failed to encode PNG", ""), start, renderDur)
+		s.failMsg(w, "card_create", "", http.StatusInternalServerError, "internal", "failed to encode PNG", start, renderDur)
 		return
 	}
 	if ctx.Err() != nil {
-		s.fail(w, "card_create", "", share.NewAPIError(http.StatusServiceUnavailable, "internal", "request timed out", ""), start, renderDur)
+		s.failMsg(w, "card_create", "", http.StatusServiceUnavailable, "internal", "request timed out", start, renderDur)
 		return
 	}
 
@@ -260,27 +260,26 @@ func (s *Server) persistCard(dec *share.DecodedRequest, pngBytes []byte, pxW, px
 func (s *Server) handleCardByID(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	if r.Method != http.MethodDelete {
-		w.Header().Set("Allow", http.MethodDelete)
-		s.fail(w, "card_delete", "", share.NewAPIError(http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", ""), start, 0)
+		s.rejectMethod(w, http.MethodDelete, "card_delete", start)
 		return
 	}
 	if ok, retry := s.limiter.AllowDelete(share.ClientIP(r, s.trustProxy)); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(retry.Seconds()))))
-		s.fail(w, "card_delete", "", share.NewAPIError(http.StatusTooManyRequests, "rate_limited", "rate limit exceeded; retry later", ""), start, 0)
+		s.failMsg(w, "card_delete", "", http.StatusTooManyRequests, "rate_limited", "rate limit exceeded; retry later", start, 0)
 		return
 	}
 	id := strings.TrimPrefix(r.URL.EscapedPath(), "/api/v1/cards/")
 	if !share.ValidID(id) {
-		s.fail(w, "card_delete", "", share.NewAPIError(http.StatusNotFound, "not_found", "card not found", ""), start, 0)
+		s.failMsg(w, "card_delete", "", http.StatusNotFound, "not_found", "card not found", start, 0)
 		return
 	}
 	deleted, err := s.store.Delete(id, bearerToken(r.Header.Get("Authorization")))
 	if err != nil {
-		s.fail(w, "card_delete", id, share.NewAPIError(http.StatusInternalServerError, "internal", "failed to delete card", ""), start, 0)
+		s.failMsg(w, "card_delete", id, http.StatusInternalServerError, "internal", "failed to delete card", start, 0)
 		return
 	}
 	if !deleted {
-		s.fail(w, "card_delete", id, share.NewAPIError(http.StatusNotFound, "not_found", "card not found", ""), start, 0)
+		s.failMsg(w, "card_delete", id, http.StatusNotFound, "not_found", "card not found", start, 0)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -294,23 +293,20 @@ func (s *Server) handleDevCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimPrefix(r.URL.EscapedPath(), "/c/")
-	isPNG := strings.HasSuffix(name, ".png")
-	id := strings.TrimSuffix(name, ".png")
+	id, isPNG := strings.CutSuffix(name, ".png")
 	if !share.ValidID(id) {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("X-Robots-Tag", "noindex")
 	w.Header().Set("Content-Security-Policy", devCSP)
+	cc, ct, ext := "public, max-age=300", "text/html; charset=utf-8", ".html"
 	if isPNG {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
-		w.Header().Set("Content-Type", "image/png")
-		serveFileOr404(w, r, s.store.CDir(), id+".png")
-		return
+		cc, ct, ext = "public, max-age=3600", "image/png", ".png"
 	}
-	w.Header().Set("Cache-Control", "public, max-age=300")
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	serveFileOr404(w, r, s.store.CDir(), id+".html")
+	w.Header().Set("Cache-Control", cc)
+	w.Header().Set("Content-Type", ct)
+	serveFileOr404(w, r, s.store.CDir(), id+ext)
 }
 
 func serveFileOr404(w http.ResponseWriter, r *http.Request, rootDir, name string) {

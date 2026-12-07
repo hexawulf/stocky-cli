@@ -59,8 +59,7 @@ func OpenStore(cfg StoreConfig) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve data-dir: %w", err)
 	}
-	cDir := filepath.Join(abs, "c")
-	metaDir := filepath.Join(abs, "meta")
+	cDir, metaDir := filepath.Join(abs, "c"), filepath.Join(abs, "meta")
 	for _, d := range []string{abs, cDir, metaDir} {
 		if err := os.MkdirAll(d, 0o750); err != nil {
 			return nil, fmt.Errorf("create store dir %s: %w", d, err)
@@ -70,14 +69,7 @@ func OpenStore(cfg StoreConfig) (*Store, error) {
 	if fn == nil {
 		fn = defaultFreeBytes
 	}
-	s := &Store{
-		root:        abs,
-		cDir:        cDir,
-		metaDir:     metaDir,
-		minFree:     cfg.MinFree,
-		maxStore:    cfg.MaxStore,
-		freeBytesFn: fn,
-	}
+	s := &Store{root: abs, cDir: cDir, metaDir: metaDir, minFree: cfg.MinFree, maxStore: cfg.MaxStore, freeBytesFn: fn}
 	if err := s.measure(); err != nil {
 		return nil, err
 	}
@@ -168,23 +160,22 @@ func (s *Store) Save(meta CardMeta, pngBytes, htmlBytes []byte) error {
 	}
 	_ = claim.Close()
 
-	rollback := func() {
-		_ = os.Remove(pngPath)
-		_ = os.Remove(htmlPath)
-		_ = os.Remove(metaPath)
+	writes := []struct {
+		dir, path, label string
+		data             []byte
+		perm             os.FileMode
+	}{
+		{s.cDir, pngPath, "png", pngBytes, 0o644},
+		{s.cDir, htmlPath, "html", htmlBytes, 0o644},
+		{s.metaDir, metaPath, "meta", metaRaw, 0o600},
 	}
-
-	if err := writeAtomicSync(s.cDir, pngPath, pngBytes, 0o644); err != nil {
-		rollback()
-		return fmt.Errorf("write card png: %w", err)
-	}
-	if err := writeAtomicSync(s.cDir, htmlPath, htmlBytes, 0o644); err != nil {
-		rollback()
-		return fmt.Errorf("write card html: %w", err)
-	}
-	if err := writeAtomicSync(s.metaDir, metaPath, metaRaw, 0o600); err != nil {
-		rollback()
-		return fmt.Errorf("write card meta: %w", err)
+	for _, w := range writes {
+		if err := writeAtomicSync(w.dir, w.path, w.data, w.perm); err != nil {
+			for _, p := range [3]string{pngPath, htmlPath, metaPath} {
+				_ = os.Remove(p)
+			}
+			return fmt.Errorf("write card %s: %w", w.label, err)
+		}
 	}
 
 	s.mu.Lock()
@@ -310,16 +301,9 @@ func (s *Store) Stats() (StoreStats, error) {
 		return StoreStats{}, err
 	}
 	s.mu.Lock()
-	cards := s.cardCount
-	total := s.totalBytes
+	cards, total := s.cardCount, s.totalBytes
 	s.mu.Unlock()
-	return StoreStats{
-		Cards:      cards,
-		TotalBytes: total,
-		FreeBytes:  free,
-		MinFree:    s.minFree,
-		MaxStore:   s.maxStore,
-	}, nil
+	return StoreStats{Cards: cards, TotalBytes: total, FreeBytes: free, MinFree: s.minFree, MaxStore: s.maxStore}, nil
 }
 
 func writeAtomicSync(dir, dst string, data []byte, perm os.FileMode) error {
