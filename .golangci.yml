@@ -1,0 +1,36 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  enable:
+    - errcheck
+    - gocritic
+    - gosec
+    - govet
+    - ineffassign
+    - misspell
+    - revive
+    - staticcheck
+    - unused
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    gosec:
+      excludes:
+        # CLI intentionally reads user-supplied --from-json / --logo / --output paths.
+        - G304
+        # Fixed optional system probes (lspci/rpm/system_profiler/winget) use LookPath + fixed argv.
+        - G204
+        # Bounded int conversions verified against explicit range checks.
+        - G115
+  exclusions:
+    rules:
+      - path: _test\.go$
+        linters:
+          - gosec
+          - errcheck
