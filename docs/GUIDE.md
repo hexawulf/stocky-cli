@@ -101,6 +101,25 @@ make dist       # all 9 cross-platform binaries + SHA256SUMS
 make gallery    # regenerate docs/screenshots/ from synthetic fixtures
 ```
 
+## Changing the panel art
+
+The emblem tile's background art is stored as a single 8-bit grayscale mask at `internal/render/assets/panel-art.png`, embedded via `go:embed`. The renderer reads the mask's dimensions and aspect ratio from the embedded file, so swapping the illustration requires no renderer code changes:
+
+1. Convert the source RGBA PNG (white line art on a transparent background) into a cropped, deterministic 1044 px wide grayscale mask:
+
+   ```bash
+   go run ./internal/render/cmd/panelart -in ART.png -out internal/render/assets/panel-art.png
+   ```
+
+2. Update the three scaled-mask SHA-256 pins in `internal/render/panel_art_test.go` (`TestScaleGrayMaskSHA256Pins`) to match the new mask.
+3. Regenerate the golden card PNGs once:
+
+   ```bash
+   go test -run TestGoldenCards ./internal/render/ -args -update
+   ```
+
+4. Update the panel background art credit line in `README.md`.
+
 ## Releasing
 
 Releases are strictly tag-driven from signed `v*` tags on `main` (never create a release by hand):
