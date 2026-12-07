@@ -1,0 +1,19 @@
+# Binaries
+/stocky
+/stocky.exe
+dist/
+release/
+
+# Test and coverage artifacts
+*.test
+*.out
+coverage.html
+
+# Generated local cards
+stocky-*.png
+*.tmp
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*~
