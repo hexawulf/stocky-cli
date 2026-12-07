@@ -4,12 +4,16 @@
 #              and emit internal/render/logos/manifest.json inside a digest-pinned
 #              Alpine container (rsvg-convert + oxipng).
 # Created:     2026-12-07
-# Modified:    2026-12-07
+# Modified:    2026-12-07 (pin rsvg-convert, cairo, oxipng)
 
 set -euo pipefail
 
 # Digest-pinned Alpine 3.24 base image (verified multi-arch manifest digest).
 readonly ALPINE_IMAGE="alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+# Exact versions of every package that shapes the PNG bytes. Alpine removes
+# superseded releases from its stable repos, so after an Alpine update the
+# install fails loudly: bump these pins, rerun twice, commit the new PNGs.
+readonly APK_PINS="rsvg-convert=2.62.3-r0 cairo=1.18.4-r1 oxipng=9.1.5-r0"
 readonly CONTAINER_NAME="sclv11-logos"
 readonly MAX_PNG_BYTES=65536
 readonly MAX_TOTAL_BYTES=716800
@@ -110,6 +114,7 @@ UID_GID="$(id -u):$(id -g)"
 docker run --rm \
   --name "${CONTAINER_NAME}" \
   -e "HOST_UID_GID=${UID_GID}" \
+  -e "APK_PINS=${APK_PINS}" \
   -e "MAX_PNG_BYTES=${MAX_PNG_BYTES}" \
   -e "MAX_TOTAL_BYTES=${MAX_TOTAL_BYTES}" \
   -v "${SRC_DIR}:/src:ro" \
@@ -117,6 +122,6 @@ docker run --rm \
   -v "${BUILD_PY}:/build.py:ro" \
   -v "${OUT_DIR}:/out:rw" \
   "${ALPINE_IMAGE}" \
-  sh -eu -c 'apk add --no-cache rsvg-convert oxipng python3 >/dev/null; python3 /build.py; chown -R "${HOST_UID_GID}" /out'
+  sh -eu -c 'apk add --no-cache ${APK_PINS} python3 >/dev/null; python3 /build.py; chown -R "${HOST_UID_GID}" /out'
 
 log "build-logos.sh completed cleanly"
