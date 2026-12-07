@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	xdraw "golang.org/x/image/draw"
@@ -102,7 +103,7 @@ func writeSiteAssets(siteDir string, e entry, fullImg *image.RGBA, fullRaw []byt
 
 	if e.file == "hero-pi5-midnight.png" {
 		scaled := scalePNG(fullImg, 1200, 630)
-		raw := encodeBestPNG(scaled)
+		raw := encodeBestPNG(quantize256(scaled))
 		if len(raw) > hero1200MaxBytes {
 			fatalf("hero-pi5-midnight-1200.png exceeds %d byte budget: %d bytes", hero1200MaxBytes, len(raw))
 		}
@@ -117,12 +118,91 @@ func writeSiteAssets(siteDir string, e entry, fullImg *image.RGBA, fullRaw []byt
 	sb := fullImg.Bounds()
 	thH := int(math.Round(float64(sb.Dy()) * float64(siteThumbWidth) / float64(sb.Dx())))
 	thumb := scalePNG(fullImg, siteThumbWidth, thH)
-	thumbRaw := encodeBestPNG(thumb)
+	thumbRaw := encodeBestPNG(quantize256(thumb))
 	thumbDst := filepath.Join(siteDir, "thumb-"+e.file)
 	if err := os.WriteFile(thumbDst, thumbRaw, 0o600); err != nil {
 		fatalf("write %s: %v", thumbDst, err)
 	}
 	fmt.Printf("wrote %s (%dx%d, %d bytes)\n", thumbDst, siteThumbWidth, thH, len(thumbRaw))
+}
+
+type rgbBucket struct {
+	colors [][3]uint8
+}
+
+func (b *rgbBucket) rangeChannel() (int, uint8) {
+	var minC = [3]uint8{255, 255, 255}
+	var maxC = [3]uint8{0, 0, 0}
+	for _, c := range b.colors {
+		for k := 0; k < 3; k++ {
+			if c[k] < minC[k] {
+				minC[k] = c[k]
+			}
+			if c[k] > maxC[k] {
+				maxC[k] = c[k]
+			}
+		}
+	}
+	bestCh, bestSpan := 0, uint8(0)
+	for k := 0; k < 3; k++ {
+		if span := maxC[k] - minC[k]; span > bestSpan {
+			bestSpan = span
+			bestCh = k
+		}
+	}
+	return bestCh, bestSpan
+}
+
+// quantize256 deterministically reduces an opaque RGBA image to a 256-colour
+// median-cut paletted PNG so site thumbnails and hero-1200 stay compact.
+func quantize256(src *image.RGBA) *image.Paletted {
+	b := src.Bounds()
+	// Sample every 2nd pixel deterministically to build the median-cut palette.
+	samples := make([][3]uint8, 0, (b.Dx()/2+1)*(b.Dy()/2+1))
+	for y := b.Min.Y; y < b.Max.Y; y += 2 {
+		off := (y - b.Min.Y) * src.Stride
+		for x := b.Min.X; x < b.Max.X; x += 2 {
+			i := off + (x-b.Min.X)*4
+			samples = append(samples, [3]uint8{src.Pix[i], src.Pix[i+1], src.Pix[i+2]})
+		}
+	}
+	buckets := []rgbBucket{{colors: samples}}
+	for len(buckets) < 256 {
+		bestIdx, bestCh, bestSpan := -1, 0, uint8(0)
+		for i := range buckets {
+			if len(buckets[i].colors) < 2 {
+				continue
+			}
+			ch, span := buckets[i].rangeChannel()
+			if span > bestSpan {
+				bestSpan = span
+				bestCh = ch
+				bestIdx = i
+			}
+		}
+		if bestIdx < 0 || bestSpan == 0 {
+			break
+		}
+		cols := buckets[bestIdx].colors
+		sort.Slice(cols, func(i, j int) bool { return cols[i][bestCh] < cols[j][bestCh] })
+		mid := len(cols) / 2
+		buckets[bestIdx].colors = cols[:mid]
+		buckets = append(buckets, rgbBucket{colors: cols[mid:]})
+	}
+	pal := make(color.Palette, 0, len(buckets))
+	for _, bk := range buckets {
+		var sr, sg, sb uint64
+		for _, c := range bk.colors {
+			sr += uint64(c[0])
+			sg += uint64(c[1])
+			sb += uint64(c[2])
+		}
+		n := uint64(max(len(bk.colors), 1))
+		pal = append(pal, color.RGBA{R: uint8(sr / n), G: uint8(sg / n), B: uint8(sb / n), A: 255})
+	}
+	dst := image.NewPaletted(image.Rect(0, 0, b.Dx(), b.Dy()), pal)
+	draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Src)
+	return dst
 }
 
 func scalePNG(src image.Image, w, h int) *image.RGBA {
