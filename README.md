@@ -177,4 +177,4 @@ Starting with `v1.0.0`, the following interfaces are stable public contracts (ad
 
 MIT licence (see [LICENSE](LICENSE)).
 
-**stocky-cli `1.1.0`** · Erling Wulf Weinreich (0xWulf) · dev@0xwulf.dev
+**stocky-cli `1.2.0`** · Erling Wulf Weinreich (0xWulf) · dev@0xwulf.dev

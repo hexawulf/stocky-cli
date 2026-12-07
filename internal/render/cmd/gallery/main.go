@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	defaultGalleryVersion = "1.1.0"
+	defaultGalleryVersion = "1.2.0"
 	hero1200MaxBytes      = 200 * 1024
 	siteThumbWidth        = 640
 )

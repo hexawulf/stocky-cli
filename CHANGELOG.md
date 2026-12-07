@@ -9,6 +9,23 @@ GitHub Release notes.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-07
+
+Removes the built-in OS logomarks added in 1.1.0, cleans up the codebase below 1.0.0 size, speeds up card rendering by over 40%, and adds a subtle interactive share hint.
+
+### Removed
+- **Built-in OS logomarks:** Removed `internal/render/logos`, `assets/logos`, `scripts/build-logos.{sh,py}`, `NOTICE`, and the share-page logo credit/trademark footer. Under a fail-closed trademark and artwork licence review, only 4 of 20 operating system owners (`debian`, `gentoo`, `nixos`, and `linux` / Tux) allow third-party redistribution and display, so most machines never showed a logo. Every OS now renders the original `v1.0.0` typographic text emblem tile (`--logo FILE` remains available for local user-supplied images). Release archives return to the `v1.0.0` layout (`README.md`, `LICENSE`, font licences; `stocky-share`: `LICENSE`, `docs/SELF-HOSTING.md`). `docs/LOGOS.md` stays as a short archival attribution note for `v1.1.0` releases and share pages.
+
+### Performance
+- **Faster card rendering (measured on Raspberry Pi 5, `og` 1200×630 @2x, `n = 20` interleaved vs `v1.0.0`):**
+  - `pi5.json`: `338.0 ms` → `184.4 ms` (`−45.4%`)
+  - `vps.json`: `335.9 ms` → `180.3 ms` (`−46.3%`)
+  - `long.json`: `325.4 ms` → `189.9 ms` (`−41.6%`)
+- **Draw stage (`BenchmarkDrawOG2x`, `count = 10` on Raspberry Pi 5):** `170.9 ms/op` → `21.3 ms/op` (`−87.5%`), `58.1 MB/op` → `13.0 MB/op`, and `1,713,776 allocs/op` → `327 allocs/op` (`−99.98%`) via alpha-mask gradient compositing, 9-slice corner-only rounded-rectangle rasterization, and packed 1D contour tables in `fillBackground`, while keeping all six `v1.0.0` golden cards passing unchanged.
+
+### Added
+- **Interactive share hint:** After a plain PNG render writes a file on an interactive terminal (`stderr` is a TTY), `stocky` prints `Share it: stocky share --copy (asks before uploading)` to `stderr`. Omitted on non-TTY `stderr`, under `-q`, and with `--json`, `--text`, `-o -`, `--share`, or `stocky share`.
+
 ## [1.1.0] - 2026-12-07
 
 Official operating system logomarks in the card's left emblem tile for every brand cleared by a fail-closed trademark and artwork licence audit, plus reproducible landing-page gallery generation.
