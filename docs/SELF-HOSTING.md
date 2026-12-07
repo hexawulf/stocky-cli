@@ -127,7 +127,9 @@ Add a rate-limit zone once inside the `http {}` block:
 limit_req_zone $binary_remote_addr zone=stocky_api:10m rate=10r/m;
 ```
 
-Inside your HTTPS `server {}` block (note: shared card HTML pages reference `/assets/site.css` and `/assets/share.js` from your static site root):
+Inside your HTTPS `server {}` block (note: shared card HTML pages reference `/assets/site.css` and `/assets/share.js` from your static site root).
+
+nginx drops every server-level `add_header` in a `location` that sets its own, so each location below repeats the security headers. Keep them in step with your `server {}` block.
 
 ```nginx
 location ^~ /api/ {
@@ -141,6 +143,9 @@ location ^~ /api/ {
     proxy_set_header X-Real-IP $remote_addr;
     proxy_read_timeout 15s;
     add_header Cache-Control "no-store" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 }
 
 location ^~ /c/ {
@@ -149,12 +154,18 @@ location ^~ /c/ {
     add_header X-Robots-Tag "noindex" always;
     add_header Cache-Control "public, max-age=300" always;
     add_header Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 
     location ~ "^/c/[1-9A-HJ-NP-Za-km-z]{12}\.png$" {
         root /var/lib/stocky-share;
         try_files $uri =404;
         add_header X-Robots-Tag "noindex" always;
         add_header Cache-Control "public, max-age=3600" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     }
 }
 ```

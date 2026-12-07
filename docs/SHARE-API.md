@@ -95,11 +95,11 @@ Liveness probe.
 | `options.title` | ≤ 80 runes; passes `privacy.ValidateString`; rejects `://`, `www.`, and `name.tld` tokens (2–24 letter TLD) | `422 privacy_violation` or `invalid_option` |
 | `options.footer` | ≤ 60 runes; passes `privacy.ValidateString`; rejects `://`, `www.`, and `name.tld` tokens | `422 privacy_violation` or `invalid_option` |
 | `options.hide` / `only` | Subset of documented field keys (`cpu`, `gpu`, `os`, `kernel`, `display`, `desktop`, `shell`, `terminal`, `packages`, `init`, `board`, `load`, `memory`, `swap`, `disk`, `temperature`, `battery`, `uptime`, `virtualization`) | `422 invalid_option` |
-| `card.*` | `stocky.card/1` schema, hostname always dropped, every string re-validated via `privacy.ValidateString` / `ValidateMount` | `422 privacy_violation` (field name only; rejected value never echoed) |
+| `card.*` | `stocky.card/1` schema, hostname always dropped, every string re-validated via `privacy.ValidateString` / `ValidateMount`; every displayed string (all but `schema`, `collector`, `collectedAt`) rejects `://`, `www.` and `name.tld` tokens; a trailing `.app` on `terminal` (macOS `iTerm.app`) is dropped first | `422 privacy_violation` or `invalid_card` (field name only; rejected value never echoed) |
 | Per-IP create rate | 10 creates/hour, burst 3 (`X-Real-IP` trusted only from `--trust-proxy` / loopback) | `429 rate_limited` + `Retry-After` |
 | Per-IP delete rate | 60 deletes/hour | `429 rate_limited` + `Retry-After` |
 | Global create rate | 500 creates/hour | `429 rate_limited` + `Retry-After` |
-| Render concurrency | Semaphore of `runtime.NumCPU()`, 10 s per-request timeout | `503 internal` |
+| Render concurrency | Semaphore of `min(runtime.NumCPU(), 2)` (default 96 MiB `GOMEMLIMIT`), 10 s per-request timeout | `503 internal` |
 | Storage guard | Free disk space ≥ `--min-free` (default `5GiB`) and store size ≤ `--max-store` (default `20GiB`) | `503 storage_full` |
 
 ---
@@ -121,6 +121,7 @@ Every non-2xx response returns JSON:
 | `415` | `unsupported_media_type` | `Content-Type` is not `application/json` |
 | `422` | `privacy_violation` | A card or option string failed fail-closed privacy validation (`field` identifies the field; value is never echoed) |
 | `422` | `invalid_option` | Option failed allow-list, length, or URL/domain rule (`field` identifies the option) |
+| `422` | `invalid_card` | A card string contains a URL or domain name (`field` is its JSON path, e.g. `card.gpus[0].name`) |
 | `429` | `rate_limited` | Rate limit exceeded (`Retry-After` header in seconds) |
 | `503` | `storage_full` | Free disk below `--min-free` or store size above `--max-store` |
 | `500` | `internal` | Unexpected server error |

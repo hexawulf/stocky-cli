@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"reflect"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -104,6 +105,16 @@ func DecodeAndValidate(body []byte, version string) (*DecodedRequest, *APIError)
 		return nil, NewAPIError(http.StatusBadRequest, "bad_request", "invalid card snapshot", "card")
 	}
 	snap.Hostname = ""
+
+	// Snapshot strings become the share page <title>, og:title and description
+	// and are drawn on the PNG, so they follow the same no-URL/domain rule as
+	// options.title. macOS TERM_PROGRAM values end in ".app" (iTerm.app).
+	if t := snap.Terminal; len(t) > 4 && strings.EqualFold(t[len(t)-4:], ".app") {
+		snap.Terminal = t[:len(t)-4]
+	}
+	if field := urlOrDomainField(reflect.ValueOf(snap), "card"); field != "" {
+		return nil, NewAPIError(http.StatusUnprocessableEntity, "invalid_card", "must not contain URLs or domain names", field)
+	}
 
 	opts, renderOpts, w, h, apiErr := ValidateOptions(req.Options, version)
 	if apiErr != nil {
@@ -243,4 +254,44 @@ func extractPrivacyField(err error) string {
 		return "card.collectedAt"
 	}
 	return "card"
+}
+
+// snapshotMetaFields are never drawn as card text (schema, collector), are
+// format-checked by snapshot.Parse (collectedAt) or are always dropped (hostname).
+var snapshotMetaFields = map[string]bool{
+	"card.schema": true, "card.collector": true, "card.collectedAt": true, "card.hostname": true,
+}
+
+// urlOrDomainField walks every string in v and returns the JSON path of the
+// first one that fails ValidateNoURLOrDomain, or "". The path is built from
+// struct tags and indexes only, so it never contains a user value.
+func urlOrDomainField(v reflect.Value, path string) string {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			return urlOrDomainField(v.Elem(), path)
+		}
+	case reflect.String:
+		if !snapshotMetaFields[path] && ValidateNoURLOrDomain(v.String()) != nil {
+			return path
+		}
+	case reflect.Slice:
+		for i := 0; i < v.Len(); i++ {
+			if f := urlOrDomainField(v.Index(i), fmt.Sprintf("%s[%d]", path, i)); f != "" {
+				return f
+			}
+		}
+	case reflect.Struct:
+		t := v.Type()
+		for i := 0; i < t.NumField(); i++ {
+			name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+			if name == "" || name == "-" {
+				continue
+			}
+			if f := urlOrDomainField(v.Field(i), path+"."+name); f != "" {
+				return f
+			}
+		}
+	}
+	return ""
 }
