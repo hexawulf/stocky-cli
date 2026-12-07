@@ -33,7 +33,12 @@ const (
 	exitInput     = 5
 )
 
-var reSlug = regexp.MustCompile(`[^a-z0-9]+`)
+var (
+	reSlug     = regexp.MustCompile(`[^a-z0-9]+`)
+	isTerminal = isTTYFile
+)
+
+const shareHintLine = "Share it: stocky share --copy (asks before uploading)"
 
 func main() {
 	enableConsoleVT()
@@ -299,6 +304,9 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout)
 		}
 		fmt.Fprintf(wrote, "Wrote %s (%dx%d, %d bytes)\n", outPath, img.Bounds().Dx(), img.Bounds().Dy(), len(pngBytes))
+	}
+	if !quiet && !jsonOut && !textOut && isTerminal(stderr) {
+		fmt.Fprintln(stderr, shareHintLine)
 	}
 	return exitOK
 }
