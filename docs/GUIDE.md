@@ -28,11 +28,12 @@
 - `--show-hostname`: Opt in to including the system hostname (off by default).
 - `--json`: Print `stocky.card/1` JSON to stdout. Does not render a PNG unless `-o` is also given.
 - `--from-json FILE`: Render from a `stocky.card/1` or Stocky `stocky.discovery/1|2` JSON file (`"-"` reads stdin, 4 MiB max). Always re-validates privacy fail-closed.
-- `--text`: Print a compact terminal summary instead of rendering a PNG (honours `NO_COLOR` and non-TTY stdout).
+- Terminal summary: after writing a PNG file, `stocky` prints the specs to stdout in a fastfetch-style layout, with an emblem tile (distro wordmark, version, architecture) on the left. Colour follows the accent and is off under `NO_COLOR`, `TERM=dumb` or non-TTY stdout. It is not printed with `-q`, with `-o -` (stdout carries the PNG) or with `--json` (stdout carries the JSON; the `Wrote` line goes to stderr).
+- `--text`: Print the terminal summary only, without rendering a PNG. With `-o FILE` it prints the summary and writes the PNG (also under `-q`). `--text -o -` and `--text --json` are usage errors (exit 2), because both would write to stdout.
 - `--no-probes`: Never invoke optional external probes (`lspci`, `rpm`, `system_profiler`, `winget`).
 - `--timeout DUR`: Global collection deadline (default `1.5s`; each individual collector has a `250ms` deadline).
 - `-f, --force`: Overwrite an existing output file (default refuses with exit code `3`).
-- `-q, --quiet` / `-v, --verbose`: Quiet suppresses status output; verbose prints per-collector timings, stage timings, peak RSS, and every drawn string to stderr.
+- `-q, --quiet` / `-v, --verbose`: Quiet suppresses the terminal summary and the `Wrote` line; verbose prints per-collector timings, stage timings, peak RSS, and every drawn string to stderr.
 
 ## Exit Codes
 

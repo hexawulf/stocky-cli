@@ -125,6 +125,67 @@ func TestE2ECLI(t *testing.T) {
 		}
 	})
 
+	t.Run("terminal_summary_modes", func(t *testing.T) {
+		env := []string{"NO_COLOR=1"}
+		dir := t.TempDir()
+		hasSummary := func(out []byte) bool {
+			s := string(out)
+			return strings.Contains(s, "╭") && strings.Contains(s, "UBUNTU") &&
+				strings.Contains(s, "Raspberry Pi 5") && strings.Contains(s, "processor")
+		}
+		exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
+
+		// Default card: PNG file + summary + Wrote line.
+		p := filepath.Join(dir, "default.png")
+		out, _, code := runCLI(t, bin, env, nil, "--from-json", pi5Snap, "--scale", "1", "-o", p)
+		if code != 0 || !exists(p) || !hasSummary(out) || !strings.Contains(string(out), "\nWrote "+p) {
+			t.Fatalf("default card: code=%d file=%v out=%q", code, exists(p), out)
+		}
+
+		// -q: PNG only, nothing on stdout.
+		p = filepath.Join(dir, "quiet.png")
+		out, _, code = runCLI(t, bin, env, nil, "--from-json", pi5Snap, "--scale", "1", "-q", "-o", p)
+		if code != 0 || !exists(p) || len(out) != 0 {
+			t.Fatalf("-q: code=%d file=%v out=%q", code, exists(p), out)
+		}
+
+		// --text alone: summary, no PNG anywhere.
+		out, _, code = runCLI(t, bin, env, nil, "--from-json", pi5Snap, "--text")
+		if code != 0 || !hasSummary(out) || strings.Contains(string(out), "Wrote") {
+			t.Fatalf("--text: code=%d out=%q", code, out)
+		}
+
+		// --text -o FILE: summary and PNG (used to drop the PNG silently).
+		p = filepath.Join(dir, "text.png")
+		out, _, code = runCLI(t, bin, env, nil, "--from-json", pi5Snap, "--scale", "1", "--text", "-o", p)
+		if code != 0 || !exists(p) || !hasSummary(out) {
+			t.Fatalf("--text -o: code=%d file=%v out=%q", code, exists(p), out)
+		}
+
+		// --text -q -o FILE: the explicit --text still prints, the Wrote line does not.
+		p = filepath.Join(dir, "textq.png")
+		out, _, code = runCLI(t, bin, env, nil, "--from-json", pi5Snap, "--scale", "1", "--text", "-q", "-o", p)
+		if code != 0 || !exists(p) || !hasSummary(out) || strings.Contains(string(out), "Wrote") {
+			t.Fatalf("--text -q -o: code=%d file=%v out=%q", code, exists(p), out)
+		}
+
+		// --json -o FILE: stdout stays pure JSON; Wrote goes to stderr.
+		p = filepath.Join(dir, "json.png")
+		out, errOut, code := runCLI(t, bin, env, nil, "--from-json", pi5Snap, "--scale", "1", "--json", "-o", p)
+		var js map[string]any
+		if code != 0 || !exists(p) || json.Unmarshal(out, &js) != nil || !strings.Contains(string(errOut), "Wrote "+p) {
+			t.Fatalf("--json -o: code=%d file=%v stdout=%q stderr=%q", code, exists(p), out, errOut)
+		}
+
+		// Two writers on stdout are a usage error.
+		for _, args := range [][]string{{"--text", "-o", "-"}, {"--text", "--json"}} {
+			_, _, code = runCLI(t, bin, env, nil, append([]string{"--from-json", pi5Snap}, args...)...)
+			if code != 2 {
+				t.Errorf("%v exit=%d, want 2", args, code)
+			}
+		}
+	})
+
 	t.Run("round_trip_collect_json_render_byte_identical", func(t *testing.T) {
 		dir := t.TempDir()
 		directPath := filepath.Join(dir, "direct.png")

@@ -3,11 +3,19 @@ package render
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/hexawulf/stocky-cli/internal/snapshot"
 )
 
-// FormatText returns a compact, fastfetch-like terminal summary.
+// emblemInnerW is the inner width (in cells) of the terminal emblem tile.
+const emblemInnerW = 18
+
+// emblemGap is the number of spaces between the emblem tile and the specs.
+const emblemGap = 3
+
+// FormatText returns a compact, fastfetch-like terminal summary: the card's
+// emblem tile on the left and the spec rows on the right.
 // Honours NO_COLOR / non-TTY when colorize is false.
 func FormatText(snap *snapshot.Snapshot, opts Options, colorize bool) string {
 	th, ok := GetTheme(opts.Theme)
@@ -47,25 +55,95 @@ func FormatText(snap *snapshot.Snapshot, opts Options, colorize bool) string {
 		title = "Linux Machine"
 	}
 
-	var b strings.Builder
-	b.WriteString(bold(title))
+	head := bold(title)
 	if snap.Hostname != "" {
-		b.WriteString("  " + dim("("+snap.Hostname+")"))
+		head += "  " + dim("("+snap.Hostname+")")
 	}
-	b.WriteByte('\n')
-	b.WriteString(dim(strings.Repeat("─", min(56, max(20, len(title))))))
-	b.WriteByte('\n')
-
+	info := []string{head, dim(strings.Repeat("─", min(56, max(20, utf8.RuneCountInString(title)))))}
 	for _, sp := range extractSpecs(snap, opts) {
-		fmt.Fprintf(&b, "%s %s\n", bold(fmt.Sprintf("%-16s", strings.ToLower(sp.Label))), sp.Value)
+		info = append(info, bold(fmt.Sprintf("%-16s", strings.ToLower(sp.Label)))+" "+sp.Value)
 	}
 	for _, m := range extractMeters(snap, opts, th, acc) {
-		fmt.Fprintf(&b, "%s %s (%s)\n", bold(fmt.Sprintf("%-16s", strings.ToLower(m.Name))), m.SubText, m.RightText)
+		info = append(info, fmt.Sprintf("%s %s (%s)", bold(fmt.Sprintf("%-16s", strings.ToLower(m.Name))), m.SubText, m.RightText))
 	}
 	for _, ch := range extractChips(snap, opts) {
-		fmt.Fprintf(&b, "%s %s\n", bold(fmt.Sprintf("%-16s", strings.ToLower(ch.Label))), ch.Value)
+		info = append(info, bold(fmt.Sprintf("%-16s", strings.ToLower(ch.Label)))+" "+ch.Value)
+	}
+
+	logo := emblemLines(snap, acc.R, acc.G, acc.B, colorize)
+	blank := strings.Repeat(" ", emblemInnerW+2)
+	gap := strings.Repeat(" ", emblemGap)
+	var b strings.Builder
+	for i := 0; i < max(len(logo), len(info)); i++ {
+		left := blank
+		if i < len(logo) {
+			left = logo[i]
+		}
+		if i < len(info) {
+			b.WriteString(left + gap + info[i])
+		} else {
+			b.WriteString(strings.TrimRight(left, " "))
+		}
+		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// emblemLines draws the terminal version of the card's emblem tile: the
+// distro wordmark, version and architecture inside a rounded box. It is an
+// original typographic mark, not distro logo art (decision D4: no
+// trademarked logos). With colour, the tile is filled with the accent
+// colour and the text is white, as on the PNG card. Every line is exactly
+// emblemInnerW+2 cells wide.
+func emblemLines(snap *snapshot.Snapshot, r, g, bl uint8, colorize bool) []string {
+	word, sub := buildEmblemText(snap)
+	arch := strings.ToUpper(snap.Platform)
+	rows := []struct {
+		text string
+		bold bool
+	}{
+		{"", false},
+		{word, true},
+		{sub, false},
+		{"", false},
+		{strings.Repeat("─", emblemInnerW-4), false},
+		{arch, false},
+		{"", false},
+	}
+	out := make([]string, 0, len(rows)+2)
+	if !colorize {
+		out = append(out, "╭"+strings.Repeat("─", emblemInnerW)+"╮")
+		for _, row := range rows {
+			out = append(out, "│"+centerCells(row.text, emblemInnerW)+"│")
+		}
+		return append(out, "╰"+strings.Repeat("─", emblemInnerW)+"╯")
+	}
+	bg := fmt.Sprintf("\x1b[48;2;%d;%d;%dm", r, g, bl)
+	fg := fmt.Sprintf("\x1b[38;2;%d;%d;%dm", r, g, bl)
+	const reset = "\x1b[0m"
+	// Half blocks round off the top and bottom edges of the filled tile.
+	out = append(out, " "+fg+strings.Repeat("▄", emblemInnerW)+reset+" ")
+	for _, row := range rows {
+		style := bg + "\x1b[38;2;255;255;255m"
+		if row.bold {
+			style += "\x1b[1m"
+		}
+		out = append(out, style+" "+centerCells(row.text, emblemInnerW)+" "+reset)
+	}
+	return append(out, " "+fg+strings.Repeat("▀", emblemInnerW)+reset+" ")
+}
+
+// centerCells centres s in a field of w cells, truncating with an ellipsis
+// when it does not fit. Width is counted in runes; emblem text is short
+// and drawn from OS identifiers, so wide glyphs are not expected.
+func centerCells(s string, w int) string {
+	s = strings.TrimSpace(s)
+	if n := utf8.RuneCountInString(s); n > w {
+		s = string([]rune(s)[:w-1]) + "…"
+	}
+	pad := w - utf8.RuneCountInString(s)
+	left := pad / 2
+	return strings.Repeat(" ", left) + s + strings.Repeat(" ", pad-left)
 }
 
 // FormatThemeList prints available themes with ANSI colour swatches (when colorize is true).

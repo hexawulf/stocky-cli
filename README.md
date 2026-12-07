@@ -35,7 +35,7 @@ go install github.com/hexawulf/stocky-cli/cmd/stocky@latest
 ## Usage
 
 ```bash
-# 1. Default 1200x630 @2x dark card for this machine
+# 1. Default 1200x630 @2x dark card for this machine; the same specs are printed to the terminal
 stocky -o my-machine.png
 
 # 2. Light theme, square social card, custom footer
@@ -47,9 +47,28 @@ stocky --json > machine.json
 # 4. Render any saved stocky.card/1 or Stocky discovery snapshot
 stocky --from-json machine.json -t ember -s hd -o card-hd.png
 
-# 5. Fastfetch-like terminal summary (honours NO_COLOR and non-TTY stdout)
+# 5. Terminal summary only, no PNG (honours NO_COLOR and non-TTY stdout)
 stocky --text
 ```
+
+Every card run prints a fastfetch-style summary next to a small emblem tile (distro wordmark,
+version and architecture in the accent colour, like the card's own tile):
+
+```text
+╭──────────────────╮   Raspberry Pi 5 Model B Rev 1.1
+│                  │   ──────────────────────────────
+│      UBUNTU      │   processor        ARM Cortex-A76 (BCM2712) · 4C @ 2.4 GHz
+│      26.04       │   graphics         Broadcom VideoCore VII
+│                  │   operating system Ubuntu 26.04.1 LTS
+│  ──────────────  │   kernel           7.0.0-1024-raspi
+│     AARCH64      │   shell            zsh
+│                  │   memory           5.5 GiB / 7.7 GiB (71%)
+╰──────────────────╯   disk             133.7 GiB / 468.4 GiB · ext4 (29%)
+
+Wrote my-machine.png (2400x1260, 319373 bytes)
+```
+
+`-q` turns the summary off, `-o -` (PNG on stdout) never prints it, and `--json` keeps stdout pure JSON.
 
 ## Gallery
 

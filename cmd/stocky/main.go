@@ -173,6 +173,14 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "--timeout must be positive")
 		return exitUsage
 	}
+	if textOut && jsonOut {
+		fmt.Fprintln(stderr, "--text and --json both write to stdout; use one of them")
+		return exitUsage
+	}
+	if textOut && output == "-" {
+		fmt.Fprintln(stderr, "--text cannot be combined with -o - (both write to stdout)")
+		return exitUsage
+	}
 	if title != "" {
 		if err := privacy.ValidateString("title", title); err != nil {
 			fmt.Fprintln(stderr, err)
@@ -266,8 +274,8 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 
-	// --text mode: fastfetch-like terminal summary instead of PNG.
-	if textOut {
+	// --text without -o: fastfetch-like terminal summary only, no PNG.
+	if textOut && output == "" {
 		fmt.Fprint(stdout, render.FormatText(snap, renderOpts, colorize))
 		return exitOK
 	}
@@ -330,8 +338,20 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitCodeFor(err, exitRuntime)
 	}
+	// After a PNG file is written, print the same specs to the terminal
+	// (fastfetch-style). -q turns this off unless --text asked for it
+	// explicitly; --json keeps stdout pure JSON.
+	if textOut || (!quiet && !jsonOut) {
+		fmt.Fprint(stdout, render.FormatText(snap, renderOpts, colorize))
+	}
 	if !quiet {
-		fmt.Fprintf(stdout, "Wrote %s (%dx%d, %d bytes)\n", outPath, img.Bounds().Dx(), img.Bounds().Dy(), len(pngBytes))
+		wrote := stdout
+		if jsonOut {
+			wrote = stderr
+		} else {
+			fmt.Fprintln(stdout)
+		}
+		fmt.Fprintf(wrote, "Wrote %s (%dx%d, %d bytes)\n", outPath, img.Bounds().Dx(), img.Bounds().Dy(), len(pngBytes))
 	}
 	return exitOK
 }
@@ -473,7 +493,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintf(w, `stocky %s — render a machine's specs as a shareable PNG card
 
 Usage:
-  stocky [card] [flags]      collect specs and render a PNG card (default)
+  stocky [card] [flags]      collect specs, render a PNG card and print them (default)
   stocky version             print version
   stocky help                show this help
   stocky collect | push      reserved for stocky-cli 0.2 (Stocky ingest)
@@ -494,14 +514,14 @@ Output & Layout:
 Data & Modes:
       --json                 print stocky.card/1 JSON to stdout (render too only if -o is set)
       --from-json FILE       render from stocky.card/1 or Stocky stocky.discovery/1|2 ("-" = stdin)
-      --text                 print a compact coloured terminal summary instead of PNG
+      --text                 print the terminal summary only (with -o: summary and PNG)
       --show-hostname        opt in to showing the hostname (privacy default: off)
       --no-probes            skip optional external commands (lspci, rpm, system_profiler, winget)
       --timeout DUR          global collection deadline (default 1.5s)
 
 General:
   -f, --force                overwrite existing output file (default: refuse, exit 3)
-  -q, --quiet                suppress normal output
+  -q, --quiet                suppress the terminal summary and the "Wrote" line
   -v, --verbose              print per-collector timings and drawn strings to stderr
       --version              print version
 
