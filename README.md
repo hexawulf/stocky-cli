@@ -16,7 +16,30 @@ Stocky tracks your fleet; `stocky-cli` turns one machine into a shareable spec c
 
 ## Install
 
-Download a release archive, verify its checksum and GitHub build attestation:
+Linux and macOS, one line:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hexawulf/stocky-cli/main/install.sh | sh
+```
+
+The [installer](install.sh) picks the build for your OS and CPU (x86_64, arm64, armv7, armv6, 386; Apple
+silicon and Intel Macs), verifies it against the release's `SHA256SUMS`, and installs `stocky` to
+`~/.local/bin` (or `/usr/local/bin` as root). It runs in any POSIX `sh` (including busybox on Alpine
+and Synology DSM) with `curl` or `wget`. Options go after `sh -s --`:
+
+```bash
+# See what it would do first, or read it: https://github.com/hexawulf/stocky-cli/blob/main/install.sh
+curl -fsSL https://raw.githubusercontent.com/hexawulf/stocky-cli/main/install.sh | sh -s -- --dry-run
+
+# Pin a version, choose the directory, and also require the GitHub build attestation (needs gh)
+curl -fsSL https://raw.githubusercontent.com/hexawulf/stocky-cli/main/install.sh \
+  | STOCKY_VERIFY_ATTESTATION=1 sh -s -- --version 0.1.0 --dir ~/bin
+```
+
+Run the same line again to upgrade. Uninstall with `rm ~/.local/bin/stocky`. On Windows, download the
+`windows-amd64` or `windows-arm64` zip from the [latest release](https://github.com/hexawulf/stocky-cli/releases/latest).
+
+Or do it by hand: download a release archive, verify its checksum and GitHub build attestation:
 
 ```bash
 curl -LO https://github.com/hexawulf/stocky-cli/releases/latest/download/stocky-0.1.0-linux-amd64.tar.gz

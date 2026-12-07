@@ -7,6 +7,11 @@ follows [Semantic Versioning](https://semver.org/).
 The release workflow extracts the matching `## [X.Y.Z] - <date>` section as the
 GitHub Release notes.
 
+## [Unreleased]
+
+### Added
+- `install.sh`: `curl -fsSL https://raw.githubusercontent.com/hexawulf/stocky-cli/main/install.sh | sh` installs the latest release for Linux and macOS. POSIX `sh` with `curl` or `wget`; always verifies `SHA256SUMS`, optionally the GitHub build attestation (`STOCKY_VERIFY_ATTESTATION=1`); `--version`, `--dir`, `--dry-run`. Tested offline in CI on Linux and macOS runners and linted with shellcheck.
+
 ## [0.1.0] - 2026-12-07
 
 First release of `stocky-cli`, a small companion tool to [Stocky](https://github.com/hexawulf/stocky).

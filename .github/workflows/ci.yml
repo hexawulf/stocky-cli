@@ -32,6 +32,8 @@ jobs:
             echo "$unformatted"
             exit 1
           fi
+      - name: Shellcheck install.sh (POSIX sh)
+        run: shellcheck -s sh install.sh
       - name: Vet linux, darwin, and windows
         run: |
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet ./...
@@ -118,6 +120,13 @@ jobs:
           print(f"verified PNG {w}x{h}")
           assert (w, h) == (2400, 1260), f"unexpected size {w}x{h}"
           '
+      - name: Installer (offline file:// mirror test + live dry run)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -count=1 -run TestInstallScript -v .
+          sh install.sh --dry-run --dir "${RUNNER_TEMP}/stocky-bin"
       - name: Upload runner card and snapshot
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
