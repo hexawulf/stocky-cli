@@ -121,6 +121,12 @@ func panelUnderlayColor(accent, onAccent color.RGBA) color.RGBA {
 	return mixColorInt(accent, target, panelUnderlayShade)
 }
 
+// emblemPillBottomOffset is the distance from the OS word baseline to the
+// bottom of the version pill, in layout units before zoom and scale.
+func emblemPillBottomOffset() float64 {
+	return emblemPillBaselineGap - emblemPillAscent + emblemPillHeight
+}
+
 func panelArtRect(er Rect, zoom float64, scale int, hasSub bool, maskW, maskH int) (image.Rectangle, bool) {
 	if maskW <= 0 || maskH <= 0 || er.W <= 0 || er.H <= 0 {
 		return image.Rectangle{}, false
@@ -128,10 +134,10 @@ func panelArtRect(er Rect, zoom float64, scale int, hasSub bool, maskW, maskH in
 	sc := float64(scale)
 	py := er.Y * sc
 	ph := er.H * sc
-	wy := py + ph*0.47
+	wy := py + ph*emblemWordYFrac
 	offset := 8.0 + panelArtPillGapPx
 	if hasSub {
-		offset = 40.0 + panelArtPillGapPx
+		offset = emblemPillBottomOffset() + panelArtPillGapPx
 	}
 	minTopPx := int(math.Ceil(wy + offset*zoom*sc))
 	panelBottom := int(math.Ceil(py + ph))

@@ -118,7 +118,7 @@ func TestPanelArtPlacementPresetsAndFixtures(t *testing.T) {
 				er := lay.EmblemBox
 				py := er.Y * sc
 				ph := er.H * sc
-				pillBottom := py + ph*0.47 + 40*lay.Zoom*sc
+				pillBottom := py + ph*emblemWordYFrac + emblemPillBottomOffset()*lay.Zoom*sc
 				minTop := pillBottom + panelArtPillGapPx*lay.Zoom*sc
 				panelLeft := int(math.Floor(er.X * sc))
 				panelRight := int(math.Ceil((er.X + er.W) * sc))
@@ -195,7 +195,7 @@ func TestPanelArtSwapDifferentMaskShape(t *testing.T) {
 		if absInt(rect.Dx()-rect.Dy()) > 1 {
 			t.Errorf("%s: square mask lost 1:1 aspect ratio: %dx%d", sizeName, rect.Dx(), rect.Dy())
 		}
-		minTop := lay.EmblemBox.Y + lay.EmblemBox.H*0.47 + (40+panelArtPillGapPx)*lay.Zoom
+		minTop := lay.EmblemBox.Y + lay.EmblemBox.H*emblemWordYFrac + (emblemPillBottomOffset()+panelArtPillGapPx)*lay.Zoom
 		if float64(rect.Min.Y) < minTop {
 			t.Errorf("%s: square mask top %d above pill clearance %.2f", sizeName, rect.Min.Y, minTop)
 		}

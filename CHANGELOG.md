@@ -19,8 +19,8 @@ Adds tinted background art and a contrast-checked bottom gradient underlay to th
 
 ### Changed
 - **Emblem footer underlay:** Replaced the horizontal divider rule above the architecture label with a vertical gradient over the bottom 16 % of the panel (`0% → 60%` alpha), shaded away from `OnAccent` so the architecture caption keeps ≥ 4.5:1 WCAG contrast over the art on dark and light accents alike.
-- **Binary size:** Embedded mask and renderer changes add `+64 KiB` on `linux/arm64` (`+96 KiB` on `linux/amd64`).
-- **Render time (`og` 1200×630 @2x, `n = 20` interleaved on Raspberry Pi 5 vs `v1.2.0`):** `pi5.json` `+7.8%` (`183.6 ms` → `198.0 ms`), `vps.json` `+8.7%` (`178.4 ms` → `193.9 ms`), `long.json` `+5.0%` (`191.9 ms` → `201.5 ms`), `windows.json` `+7.5%` (`183.7 ms` → `197.6 ms`).
+- **Binary size:** The embedded mask and renderer changes add 64–128 KiB per release binary (e.g. `+64 KiB` on `linux/arm64`, `+96 KiB` on `linux/amd64`, `+128 KiB` for `stocky-share` on `linux/arm64`).
+- **Render time (`og` 1200×630 @2x, `n = 20` interleaved on a Raspberry Pi 5 vs `v1.2.0`):** about 15 ms slower per card, `+3.6 %` to `+10.6 %` across the `pi5`, `vps`, `long` and `windows` fixtures (`187.5 ms` → `201.5 ms` for `pi5.json`). Rendering stays about 40 % faster than `v1.0.0`.
 - **Golden cards & gallery:** Regenerated `testdata/golden/` (adding `windows-midnight-og-2x`) and `docs/screenshots/` for `1.3.0`.
 
 ### Fixed
