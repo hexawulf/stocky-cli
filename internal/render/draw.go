@@ -137,11 +137,35 @@ func drawPanel(dst *image.RGBA, x, y, w, h, r, sw float64, fill, border color.RG
 	strokeRoundedRect(dst, x, y, w, h, r, sw, border)
 }
 
+// Emblem text geometry, shared with the panel art placement (panelArtRect).
+const (
+	// emblemWordYFrac is the OS word baseline as a fraction of the panel height.
+	emblemWordYFrac = 0.47
+	// emblemPillBaselineGap is the distance from the word baseline to the pill text baseline.
+	emblemPillBaselineGap = 32.0
+	// emblemPillAscent is how far the pill extends above its text baseline.
+	emblemPillAscent = 16.0
+	// emblemPillHeight is the version pill height.
+	emblemPillHeight = 24.0
+)
+
 func drawEmblem(dst *image.RGBA, l *Layout, z, zz func(float64) float64) {
 	er := l.EmblemBox
 	c0 := mixColor(l.Accent, color.RGBA{R: 255, G: 255, B: 255, A: 255}, 0.08)
 	c1 := mixColor(l.Accent, color.RGBA{R: 8, G: 12, B: 22, A: 255}, 0.32)
-	fillGradientRoundedRect(dst, z(er.X), z(er.Y), z(er.W), z(er.H), zz(16), c0, c1)
+	ns, clip := fillGradientRoundedRect(dst, z(er.X), z(er.Y), z(er.W), z(er.H), zz(16), c0, c1)
+	if !l.noPanelDecor {
+		if l.Logo == nil {
+			art := l.panelArtOverride
+			if art == nil {
+				art = defaultPanelArtMask()
+			}
+			drawPanelArt(dst, l, ns, clip, art)
+		}
+		if l.EmblemArch != "" {
+			drawPanelFooterUnderlay(dst, l, ns, clip)
+		}
+	}
 	strokeRoundedRect(dst, z(er.X), z(er.Y), z(er.W), z(er.H), zz(16), math.Max(1, float64(l.Scale)), mixColor(c0, l.OnAccent, 0.2))
 
 	// Subtle geometric framing border inside tile (premultiplied alpha!).
@@ -154,26 +178,24 @@ func drawEmblem(dst *image.RGBA, l *Layout, z, zz func(float64) float64) {
 		// Centered typographic OS wordmark + version pill.
 		ww := measureWidth(FontSansBold, z(l.EmblemWordSz), l.EmblemWord)
 		wx := z(er.X) + (z(er.W)-ww)/2
-		wy := z(er.Y) + z(er.H)*0.47
+		wy := z(er.Y) + z(er.H)*emblemWordYFrac
 		drawText(dst, FontSansBold, z(l.EmblemWordSz), wx, wy, l.OnAccent, l.EmblemWord)
 
 		if l.EmblemSub != "" {
 			sw := measureWidth(FontMonoRegular, z(l.EmblemSubSz), l.EmblemSub)
 			sx := z(er.X) + (z(er.W)-sw)/2
-			sy := wy + zz(32)
+			sy := wy + zz(emblemPillBaselineGap)
 			pillBg := premulAlpha(color.RGBA{R: 0, G: 0, B: 0, A: 255}, 56)
 			if l.OnAccent.R < 50 {
 				pillBg = premulAlpha(color.RGBA{R: 255, G: 255, B: 255, A: 255}, 72)
 			}
-			fillRoundedRect(dst, sx-zz(12), sy-zz(16), sw+zz(24), zz(24), zz(12), pillBg)
+			fillRoundedRect(dst, sx-zz(12), sy-zz(emblemPillAscent), sw+zz(24), zz(emblemPillHeight), zz(12), pillBg)
 			drawText(dst, FontMonoRegular, z(l.EmblemSubSz), sx, sy, l.OnAccent, l.EmblemSub)
 		}
 	}
 
-	// Subtle horizontal rule + architecture caption anchored at bottom of emblem tile.
+	// Architecture caption anchored at bottom of emblem tile over the gradient underlay.
 	if l.EmblemArch != "" {
-		ruleY := z(er.Bottom()) - zz(42)
-		fillLine(dst, z(er.X)+zz(28), ruleY, z(er.Right())-zz(28), ruleY, math.Max(1, float64(l.Scale)), premulAlpha(l.OnAccent, 36))
 		aw := measureWidth(FontMonoMedium, z(l.EmblemArchSz), l.EmblemArch)
 		ax := z(er.X) + (z(er.W)-aw)/2
 		ay := z(er.Bottom()) - zz(20)

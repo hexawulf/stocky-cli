@@ -9,6 +9,23 @@ GitHub Release notes.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-08
+
+Adds tinted background art and a contrast-checked bottom gradient underlay to the left OS emblem tile, and fixes Windows display resolution and refresh-rate detection.
+
+### Added
+- **OS panel background art:** Embeds an 84.3 KiB (`1044×640`) 8-bit grayscale mask (`internal/render/assets/panel-art.png`) drawn behind the typographic OS emblem tile, tinted toward the tile's text colour (`mix(accent, OnAccent, 0.70)` at `0.22` opacity), anchored to the panel bottom below the version pill (`+8 px` clearance), clipped to the rounded corners, and omitted when `--logo FILE` is supplied or remaining height is under 15 %. Uses integer-only scaling and blending for arm64/amd64 parity. Panel background art: AI-generated with Google Gemini for this project.
+- **Swappable art converter (`internal/render/cmd/panelart`):** Deterministic Go tool that crops an RGBA PNG to its content bounding box, maps pixels to `round(A × luma / 255)`, and downscales with exact integer area resampling; swap steps are documented in [docs/GUIDE.md](docs/GUIDE.md).
+
+### Changed
+- **Emblem footer underlay:** Replaced the horizontal divider rule above the architecture label with a vertical gradient over the bottom 16 % of the panel (`0% → 60%` alpha), shaded away from `OnAccent` so the architecture caption keeps ≥ 4.5:1 WCAG contrast over the art on dark and light accents alike.
+- **Binary size:** The embedded mask and renderer changes add 64–128 KiB per release binary (e.g. `+64 KiB` on `linux/arm64`, `+96 KiB` on `linux/amd64`, `+128 KiB` for `stocky-share` on `linux/arm64`).
+- **Render time (`og` 1200×630 @2x, `n = 20` interleaved on a Raspberry Pi 5 vs `v1.2.0`):** about 15 ms slower per card, `+3.6 %` to `+10.6 %` across the `pi5`, `vps`, `long` and `windows` fixtures (`187.5 ms` → `201.5 ms` for `pi5.json`). Rendering stays about 40 % faster than `v1.0.0`.
+- **Golden cards & gallery:** Regenerated `testdata/golden/` (adding `windows-midnight-og-2x`) and `docs/screenshots/` for `1.3.0`.
+
+### Fixed
+- **Windows `DISPLAY` field:** The `DEVMODEW` layout in `internal/collect/os_windows.go` omitted the 8-byte `POINTL dmPosition` union member (making `dmSize` 212 instead of 220 bytes and shifting every subsequent field 8 bytes early), causing `EnumDisplaySettingsW` to read width/height/refresh from the wrong offsets (e.g. `9437184x32 @ 2160 Hz` on a `3840x2160 @ 160 Hz` display). Replaced with explicit 220-byte Win32 `DEVMODEW` offset decoding, `dmFields` bit checks (`DM_PELSWIDTH`, `DM_PELSHEIGHT`, `DM_DISPLAYFREQUENCY`), and sanity bounds (`1..16384` px, `2..1000` Hz).
+
 ## [1.2.0] - 2026-12-07
 
 Removes the built-in OS logomarks added in 1.1.0, cleans up the codebase below 1.0.0 size, speeds up card rendering by over 40%, and adds a subtle interactive share hint.

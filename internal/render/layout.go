@@ -128,6 +128,10 @@ type Layout struct {
 	FooterSz     float64
 
 	DrawnStrings []string
+
+	// Test-only hooks for panel art swap and no-change zone verification.
+	panelArtOverride *image.Gray
+	noPanelDecor     bool
 }
 
 // ParseSize parses a preset name (og, hd, square, 4k, wide) or "WxH".

@@ -4,7 +4,7 @@ package collect
 
 import (
 	"context"
-	"fmt"
+	"encoding/binary"
 	"os"
 	"runtime"
 	"strconv"
@@ -45,37 +45,6 @@ type systemPowerStatus struct {
 	SystemStatusFlag    byte
 	BatteryLifeTime     uint32
 	BatteryFullLifeTime uint32
-}
-
-type devModeW struct {
-	DeviceName    [32]uint16
-	SpecVersion   uint16
-	DriverVersion uint16
-	Size          uint16
-	DriverExtra   uint16
-	Fields        uint32
-	Orientation   int32
-	FixedOutput   int32
-	Color         int16
-	Duplex        int16
-	YResolution   int16
-	TTOption      int16
-	Collate       int16
-	FormName      [32]uint16
-	LogPixels     uint16
-	BitsPerPel    uint32
-	PelsWidth     uint32
-	PelsHeight    uint32
-	DisplayFlags  uint32
-	DisplayFreq   uint32
-	ICMMethod     uint32
-	ICMIntent     uint32
-	MediaType     uint32
-	DitherType    uint32
-	Reserved1     uint32
-	Reserved2     uint32
-	PanningWidth  uint32
-	PanningHeight uint32
 }
 
 func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot) []Timing {
@@ -294,16 +263,17 @@ func readDiskWindows() *snapshot.DiskInfo {
 
 func readDisplaysWindows() []snapshot.DisplayInfo {
 	const enumCurrentSettings = ^uint32(0) // (DWORD)-1
-	var dm devModeW
-	dm.Size = uint16(unsafe.Sizeof(dm))
-	r, _, _ := procEnumDisplaySettings.Call(0, uintptr(enumCurrentSettings), uintptr(unsafe.Pointer(&dm)))
-	if r == 0 || dm.PelsWidth == 0 || dm.PelsHeight == 0 {
+	var buf [devModeWSize]byte
+	binary.LittleEndian.PutUint16(buf[dmSizeOffset:dmSizeOffset+2], devModeWSize)
+	r, _, _ := procEnumDisplaySettings.Call(0, uintptr(enumCurrentSettings), uintptr(unsafe.Pointer(&buf[0])))
+	if r == 0 {
 		return nil
 	}
-	return []snapshot.DisplayInfo{{
-		Resolution: fmt.Sprintf("%dx%d", dm.PelsWidth, dm.PelsHeight),
-		RefreshHz:  int(dm.DisplayFreq),
-	}}
+	d, ok := decodeDevModeW(buf[:])
+	if !ok {
+		return nil
+	}
+	return []snapshot.DisplayInfo{d}
 }
 
 func readBatteryWindows() *snapshot.BatteryInfo {

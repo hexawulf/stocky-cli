@@ -22,7 +22,7 @@
 - `--accent auto|#RRGGBB`: `auto` picks from the 20-distro accent table based on `os.id`/`os.idLike`; `#RRGGBB` overrides with any custom hex colour. Emblem text and accent label contrast are automatically kept ≥ 4.5:1.
 - `--title TEXT`: Override the card headline (validated for privacy).
 - `--footer TEXT`: Centred footer caption (max 60 characters, validated for privacy).
-- `--logo FILE`: Replace the typographic OS wordmark emblem tile with a user-supplied PNG or JPEG image (max 4 MiB, max `4096×4096` checked before full decode). Local rendering only; rejected by `stocky share`.
+- `--logo FILE`: Replace the default typographic OS wordmark and panel background art on the emblem tile with a user-supplied PNG or JPEG image (max 4 MiB, max `4096×4096` checked before full decode). Local rendering only; rejected by `stocky share`.
 - `--hide LIST` / `--only LIST`: Comma-separated field keys (`cpu`, `gpu`, `os`, `kernel`, `display`, `desktop`, `shell`, `terminal`, `packages`, `init`, `board`, `load`, `memory`, `swap`, `disk`, `temperature`, `battery`, `uptime`, `virtualization`).
 
 ### Data, Privacy & Execution
@@ -100,6 +100,25 @@ make test       # go vet + race tests
 make dist       # all 9 cross-platform binaries + SHA256SUMS
 make gallery    # regenerate docs/screenshots/ from synthetic fixtures
 ```
+
+## Changing the panel art
+
+The emblem tile's background art is stored as a single 8-bit grayscale mask at `internal/render/assets/panel-art.png`, embedded via `go:embed`. The renderer reads the mask's dimensions and aspect ratio from the embedded file, so swapping the illustration requires no renderer code changes:
+
+1. Convert the source RGBA PNG (white line art on a transparent background) into a cropped, deterministic 1044 px wide grayscale mask:
+
+   ```bash
+   go run ./internal/render/cmd/panelart -in ART.png -out internal/render/assets/panel-art.png
+   ```
+
+2. Update the three scaled-mask SHA-256 pins in `internal/render/panel_art_test.go` (`TestScaleGrayMaskSHA256Pins`) to match the new mask.
+3. Regenerate the golden card PNGs once:
+
+   ```bash
+   go test -run TestGoldenCards ./internal/render/ -args -update
+   ```
+
+4. Update the panel background art credit line in `README.md`.
 
 ## Releasing
 
