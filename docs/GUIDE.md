@@ -22,7 +22,7 @@
 - `--accent auto|#RRGGBB`: `auto` picks from the 20-distro accent table based on `os.id`/`os.idLike`; `#RRGGBB` overrides with any custom hex colour. Emblem text and accent label contrast are automatically kept ≥ 4.5:1.
 - `--title TEXT`: Override the card headline (validated for privacy).
 - `--footer TEXT`: Centred footer caption (max 60 characters, validated for privacy).
-- `--logo FILE`: Replace the typographic OS wordmark emblem tile with a user-supplied PNG or JPEG image (max 4 MiB, max `4096×4096` checked before full decode). Local rendering only; rejected by `stocky share`.
+- `--logo FILE`: Replace the default typographic OS wordmark and panel background art on the emblem tile with a user-supplied PNG or JPEG image (max 4 MiB, max `4096×4096` checked before full decode). Local rendering only; rejected by `stocky share`.
 - `--hide LIST` / `--only LIST`: Comma-separated field keys (`cpu`, `gpu`, `os`, `kernel`, `display`, `desktop`, `shell`, `terminal`, `packages`, `init`, `board`, `load`, `memory`, `swap`, `disk`, `temperature`, `battery`, `uptime`, `virtualization`).
 
 ### Data, Privacy & Execution

@@ -22,7 +22,7 @@ import (
 )
 
 // Single source of truth for the release version (read by Makefile and CI).
-var version = "1.2.0"
+var version = "1.3.0"
 
 const (
 	exitOK        = 0
