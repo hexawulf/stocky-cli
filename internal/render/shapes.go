@@ -373,20 +373,20 @@ func fillRoundedRect(dst *image.RGBA, x, y, w, h, r float64, col color.RGBA) {
 	}
 }
 
-func fillGradientRoundedRect(dst *image.RGBA, x, y, w, h, r float64, c0, c1 color.RGBA) {
+func fillGradientRoundedRect(dst *image.RGBA, x, y, w, h, r float64, c0, c1 color.RGBA) (nineSlice, *image.Alpha) {
 	if w <= 0 || h <= 0 {
-		return
+		return nineSlice{}, nil
 	}
 	ns := computeNineSlice(x, y, w, h, r, 0, false)
 	bx, by, bw, bh := ns.bx, ns.by, ns.bw, ns.bh
 	leftW, topH, cutX, cutY, rc := ns.leftW, ns.topH, ns.cutX, ns.cutY, ns.rc
 	if bw <= 0 || bh <= 0 {
-		return
+		return nineSlice{}, nil
 	}
 	db := dst.Bounds()
 	x0, y0, x1, y1 := max(bx, db.Min.X), max(by, db.Min.Y), min(bx+bw, db.Max.X), min(by+bh, db.Max.Y)
 	if x0 >= x1 || y0 >= y1 {
-		return
+		return nineSlice{}, nil
 	}
 
 	mw, mh := bw-cutX, bh-cutY
@@ -458,6 +458,7 @@ func fillGradientRoundedRect(dst *image.RGBA, x, y, w, h, r float64, c0, c1 colo
 			blendGradPixel(dRow, px, ty, mRow[px-cutX])
 		}
 	}
+	return ns, mask
 }
 
 func strokeRoundedRect(dst *image.RGBA, x, y, w, h, r, sw float64, col color.RGBA) {
