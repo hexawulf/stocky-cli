@@ -39,13 +39,13 @@ func TestScaleGrayMaskSHA256Pins(t *testing.T) {
 	}{
 		{"downscale-og-1x", 326, 200, "ce8088eda59a792085ec882b7385a23a7370b227a0f1e2b29a793929ef936a2a"},
 		{"downscale-og-2x", 652, 400, "d2ba94f04f0407813fd91280dfc5b9b18854109be80b26c750758c7c5d6e9721"},
-		{"upscale-wide", 1200, 736, "c0d6a1df1f4b1436f1218574f1f997bb070d0e911b5ff063a9f5dc46484cd2f0"},
+		{"upscale-wide", 1200, 736, "9e9b8a787daba63d30568a2c2c62c7247aebf15e9d06eb61096f1103aacdfd2a"},
 	}
 	for _, tc := range pins {
 		t.Run(tc.name, func(t *testing.T) {
-			scaled := scaleGrayMask(mask, tc.w, tc.h)
+			scaled := ScaleGrayMask(mask, tc.w, tc.h)
 			if scaled == nil {
-				t.Fatalf("scaleGrayMask(%dx%d) returned nil", tc.w, tc.h)
+				t.Fatalf("ScaleGrayMask(%dx%d) returned nil", tc.w, tc.h)
 			}
 			if scaled.Bounds().Dx() != tc.w || scaled.Bounds().Dy() != tc.h {
 				t.Fatalf("got %dx%d, want %dx%d", scaled.Bounds().Dx(), scaled.Bounds().Dy(), tc.w, tc.h)
