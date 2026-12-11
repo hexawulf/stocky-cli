@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -271,10 +272,7 @@ func openShareStore(cfg share.StoreConfig, stderr io.Writer) (*share.Store, int)
 }
 
 func envOr(key, fallback string) string {
-	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
-		return v
-	}
-	return fallback
+	return cmp.Or(strings.TrimSpace(os.Getenv(key)), fallback)
 }
 
 func parseByteSize(s string) (uint64, error) {
