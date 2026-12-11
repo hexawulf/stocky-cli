@@ -3,6 +3,7 @@
 package collect
 
 import (
+	"cmp"
 	"context"
 	"io/fs"
 	"os/exec"
@@ -48,9 +49,7 @@ func Collect(ctx context.Context, opts Options) (*snapshot.Snapshot, []Timing, e
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	if opts.Version == "" {
-		opts.Version = "dev"
-	}
+	opts.Version = cmp.Or(opts.Version, "dev")
 
 	snap := &snapshot.Snapshot{
 		Schema:      snapshot.SchemaV1,
@@ -142,27 +141,22 @@ func normalizeArch(arch string) string {
 	}
 }
 
-func isPlaceholderModel(s string) bool {
+// clearPlaceholder returns "" for firmware placeholder strings and s otherwise.
+func clearPlaceholder(s string) string {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "", "default string", "to be filled by o.e.m.", "not specified",
 		"system product name", "system manufacturer", "none", "unknown",
 		"standard pc (i440fx + piix, 1996)", "standard pc (q35 + ich9, 2009)":
-		return true
+		return ""
 	default:
-		return false
+		return s
 	}
 }
 
 func assembleModel(vendor, prod, board string) (model, cleanVendor, cleanBoard string) {
-	if isPlaceholderModel(vendor) {
-		vendor = ""
-	}
-	if isPlaceholderModel(prod) {
-		prod = ""
-	}
-	if isPlaceholderModel(board) {
-		board = ""
-	}
+	vendor = clearPlaceholder(vendor)
+	prod = clearPlaceholder(prod)
+	board = clearPlaceholder(board)
 	switch {
 	case prod != "" && vendor != "" && !strings.HasPrefix(strings.ToLower(prod), strings.ToLower(vendor)):
 		model = vendor + " " + prod
@@ -172,6 +166,20 @@ func assembleModel(vendor, prod, board string) (model, cleanVendor, cleanBoard s
 		model = board
 	}
 	return model, vendor, board
+}
+
+func roundUptime(sec int64) int64 {
+	if sec < 60 {
+		return 0
+	}
+	return (sec / 60) * 60
+}
+
+func subFloor(total, sub uint64) uint64 {
+	if total > sub {
+		return total - sub
+	}
+	return 0
 }
 
 func matchVirtDMI(raw string) string {

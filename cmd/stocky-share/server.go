@@ -223,25 +223,33 @@ func (s *Server) handleCreateCard(w http.ResponseWriter, r *http.Request) {
 	s.log("card_create", resp.ID, http.StatusCreated, time.Since(start), renderDur)
 }
 
+func internalAPIError(msg string) *share.APIError {
+	return share.NewAPIError(http.StatusInternalServerError, "internal", msg, "")
+}
+
 func (s *Server) persistCard(dec *share.DecodedRequest, pngBytes []byte, pxW, pxH int) (share.CreateResponse, *share.APIError) {
 	now := time.Now().UTC()
 	createdAt, createdDate := now.Format(time.RFC3339), now.Format("2006-01-02")
 	tok, tokHash, err := share.GenerateDeleteToken()
 	if err != nil {
-		return share.CreateResponse{}, share.NewAPIError(http.StatusInternalServerError, "internal", "failed to generate token", "")
+		return share.CreateResponse{}, internalAPIError("failed to generate token")
 	}
 	for range 5 {
 		cand, err := share.GenerateID()
 		if err != nil {
-			return share.CreateResponse{}, share.NewAPIError(http.StatusInternalServerError, "internal", "failed to generate id", "")
+			return share.CreateResponse{}, internalAPIError("failed to generate id")
 		}
 		htmlBytes, err := share.RenderPage(share.BuildPageData(cand, dec.Snapshot, dec.Options, s.publicURL, pxW, pxH, createdDate))
 		if err != nil {
-			return share.CreateResponse{}, share.NewAPIError(http.StatusInternalServerError, "internal", "failed to render page", "")
+			return share.CreateResponse{}, internalAPIError("failed to render page")
 		}
 		meta := share.CardMeta{
-			ID: cand, CreatedAt: createdAt, TokenSHA256: tokHash,
-			Theme: dec.Options.Theme, Size: dec.Options.Size, Version: s.version,
+			ID:          cand,
+			CreatedAt:   createdAt,
+			TokenSHA256: tokHash,
+			Theme:       dec.Options.Theme,
+			Size:        dec.Options.Size,
+			Version:     s.version,
 		}
 		err = s.store.Save(meta, pngBytes, htmlBytes)
 		if errors.Is(err, share.ErrIDExists) {
@@ -251,14 +259,17 @@ func (s *Server) persistCard(dec *share.DecodedRequest, pngBytes []byte, pxW, px
 			return share.CreateResponse{}, share.NewAPIError(http.StatusServiceUnavailable, "storage_full", "share storage is currently full", "")
 		}
 		if err != nil {
-			return share.CreateResponse{}, share.NewAPIError(http.StatusInternalServerError, "internal", "failed to save card", "")
+			return share.CreateResponse{}, internalAPIError("failed to save card")
 		}
 		return share.CreateResponse{
-			ID: cand, URL: s.publicURL + "/c/" + cand, Image: s.publicURL + "/c/" + cand + ".png",
-			DeleteToken: tok, CreatedAt: createdAt,
+			ID:          cand,
+			URL:         s.publicURL + "/c/" + cand,
+			Image:       s.publicURL + "/c/" + cand + ".png",
+			DeleteToken: tok,
+			CreatedAt:   createdAt,
 		}, nil
 	}
-	return share.CreateResponse{}, share.NewAPIError(http.StatusInternalServerError, "internal", "could not allocate card id", "")
+	return share.CreateResponse{}, internalAPIError("could not allocate card id")
 }
 
 func (s *Server) handleCardByID(w http.ResponseWriter, r *http.Request) {

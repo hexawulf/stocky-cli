@@ -62,10 +62,8 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 		}},
 		{"uptime", func(_ context.Context) bool {
 			if tv, err := unix.SysctlTimeval("kern.boottime"); err == nil && tv.Sec > 0 {
-				if elapsed := time.Since(time.Unix(tv.Sec, 0)); elapsed >= time.Minute {
-					snap.UptimeSeconds = (int64(elapsed.Seconds()) / 60) * 60
-					return true
-				}
+				snap.UptimeSeconds = roundUptime(int64(time.Since(time.Unix(tv.Sec, 0)).Seconds()))
+				return snap.UptimeSeconds > 0
 			}
 			return false
 		}},

@@ -11,13 +11,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -73,27 +74,23 @@ func runShareCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func validateShareFlags(o *cardOptions, stderr io.Writer) int {
-	fail := func(msg string) int {
-		fmt.Fprintln(stderr, msg)
-		return exitUsage
-	}
 	if o.showHostname {
-		return fail("--show-hostname cannot be used with share (hostname is never uploaded)")
+		return fail(stderr, exitUsage, "--show-hostname cannot be used with share (hostname is never uploaded)")
 	}
 	if o.logoPath != "" {
-		return fail("--logo cannot be used with share (cards with custom logos cannot be uploaded)")
+		return fail(stderr, exitUsage, "--logo cannot be used with share (cards with custom logos cannot be uploaded)")
 	}
 	if o.output == "-" {
-		return fail("-o - cannot be combined with share")
+		return fail(stderr, exitUsage, "-o - cannot be combined with share")
 	}
 	if !share.AllowedSizes[strings.ToLower(strings.TrimSpace(o.size))] {
-		return fail(fmt.Sprintf("unsupported --size %q for share (allowed: og, square, hd, wide)", o.size))
+		return failf(stderr, exitUsage, "unsupported --size %q for share (allowed: og, square, hd, wide)\n", o.size)
 	}
 	if len([]rune(strings.TrimSpace(o.title))) > share.MaxTitleRunes {
-		return fail(fmt.Sprintf("--title exceeds %d characters", share.MaxTitleRunes))
+		return failf(stderr, exitUsage, "--title exceeds %d characters\n", share.MaxTitleRunes)
 	}
 	if _, err := validateServerURL(o.server); err != nil {
-		return fail(err.Error())
+		return fail(stderr, exitUsage, err)
 	}
 	return validateCommonCardFlags(o.theme, o.accent, o.title, o.footer, o.timeout, true, stderr)
 }
@@ -101,13 +98,11 @@ func validateShareFlags(o *cardOptions, stderr io.Writer) int {
 func executeShareUpload(snap *snapshot.Snapshot, o *cardOptions, stdin io.Reader, stdout, stderr io.Writer) int {
 	srvURL, err := validateServerURL(o.server)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitUsage
+		return fail(stderr, exitUsage, err)
 	}
 	snap.Hostname = ""
 	if err := snap.Validate(); err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitCodeFor(err, exitPrivacy)
+		return fail(stderr, exitCodeFor(err, exitPrivacy), err)
 	}
 
 	w, h, _ := render.ParseSize(o.size)
@@ -119,8 +114,7 @@ func executeShareUpload(snap *snapshot.Snapshot, o *cardOptions, stdin io.Reader
 	}
 	if !o.yes {
 		if !isTTYFile(stdin) {
-			fmt.Fprintln(stderr, "refusing to share from non-interactive stdin without --yes")
-			return exitUsage
+			return fail(stderr, exitUsage, "refusing to share from non-interactive stdin without --yes")
 		}
 		fmt.Fprint(stdout, "Share this card publicly? [y/N] ")
 		line, _ := bufio.NewReader(stdin).ReadString('\n')
@@ -132,8 +126,7 @@ func executeShareUpload(snap *snapshot.Snapshot, o *cardOptions, stdin io.Reader
 
 	cardRaw, err := json.Marshal(snap)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitRuntime
+		return fail(stderr, exitRuntime, err)
 	}
 	reqBody, err := json.Marshal(share.Request{
 		Schema: share.SchemaV1,
@@ -145,23 +138,20 @@ func executeShareUpload(snap *snapshot.Snapshot, o *cardOptions, stdin io.Reader
 		},
 	})
 	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitRuntime
+		return fail(stderr, exitRuntime, err)
 	}
 
 	endpoint := strings.TrimRight(srvURL.String(), "/") + "/api/v1/cards"
 	resp, respBody, err := doShareHTTP(http.MethodPost, endpoint, reqBody, "")
 	if err != nil {
-		fmt.Fprintf(stderr, "share upload failed: %v\n", err)
-		return exitShare
+		return failf(stderr, exitShare, "share upload failed: %v\n", err)
 	}
 	if resp.StatusCode != http.StatusCreated {
 		return reportShareHTTPError(resp, respBody, stderr)
 	}
 	var created share.CreateResponse
 	if err := json.Unmarshal(respBody, &created); err != nil {
-		fmt.Fprintf(stderr, "invalid response from share server: %v\n", err)
-		return exitShare
+		return failf(stderr, exitShare, "invalid response from share server: %v\n", err)
 	}
 	if err := saveShareRecord(shareRecord{
 		ID: created.ID, URL: created.URL, Image: created.Image,
@@ -191,8 +181,7 @@ func executeShareUpload(snap *snapshot.Snapshot, o *cardOptions, stdin io.Reader
 func runShareList(stdout, stderr io.Writer) int {
 	recs, err := loadShareRecords()
 	if err != nil {
-		fmt.Fprintf(stderr, "read share state: %v\n", err)
-		return exitRuntime
+		return failf(stderr, exitRuntime, "read share state: %v\n", err)
 	}
 	if len(recs) == 0 {
 		fmt.Fprintln(stdout, "No shared cards recorded.")
@@ -207,23 +196,18 @@ func runShareList(stdout, stderr io.Writer) int {
 func runShareDelete(ref, token, server string, serverExplicit bool, stdout, stderr io.Writer) int {
 	id, refServer := parseShareRef(ref)
 	if !share.ValidID(id) {
-		fmt.Fprintf(stderr, "invalid card ID or URL %q\n", ref)
-		return exitUsage
+		return failf(stderr, exitUsage, "invalid card ID or URL %q\n", ref)
 	}
 	recs, _ := loadShareRecords()
 	var matched *shareRecord
-	for i := range recs {
-		if recs[i].ID == id {
-			matched = &recs[i]
-			break
-		}
+	if i := slices.IndexFunc(recs, func(r shareRecord) bool { return r.ID == id }); i >= 0 {
+		matched = &recs[i]
 	}
 	if token == "" && matched != nil {
 		token = matched.Token
 	}
 	if token == "" {
-		fmt.Fprintf(stderr, "no delete token found for %s (pass --token T)\n", id)
-		return exitUsage
+		return failf(stderr, exitUsage, "no delete token found for %s (pass --token T)\n", id)
 	}
 	if !serverExplicit {
 		if refServer != "" {
@@ -234,14 +218,12 @@ func runShareDelete(ref, token, server string, serverExplicit bool, stdout, stde
 	}
 	srvURL, err := validateServerURL(server)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitUsage
+		return fail(stderr, exitUsage, err)
 	}
 	endpoint := strings.TrimRight(srvURL.String(), "/") + "/api/v1/cards/" + id
 	resp, respBody, err := doShareHTTP(http.MethodDelete, endpoint, nil, token)
 	if err != nil {
-		fmt.Fprintf(stderr, "share delete failed: %v\n", err)
-		return exitShare
+		return failf(stderr, exitShare, "share delete failed: %v\n", err)
 	}
 	if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotFound {
 		_ = removeShareRecord(id)
@@ -383,7 +365,7 @@ func writeShareRecords(recs []shareRecord) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomicMode(p, append(data, '\n'), true, 0o600)
+	return writeAtomic(p, append(data, '\n'), true, 0o600)
 }
 
 func saveShareRecord(rec shareRecord) error {
@@ -450,10 +432,5 @@ func parseCSVSlice(raw string) []string {
 	if len(set) == 0 {
 		return nil
 	}
-	out := make([]string, 0, len(set))
-	for k := range set {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(set))
 }

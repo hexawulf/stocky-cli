@@ -95,12 +95,10 @@ func FromDiscovery(d *Discovery, showHostname bool) (*Snapshot, error) {
 		CPUSummary:    mapDiscoveryCPU(d.Host.CPUSummary),
 		MemorySummary: mapDiscoveryMemory(d.Host.MemorySummary),
 		Disk:          mapDiscoveryStorage(d.Host.StorageSummary),
+		UptimeSeconds: d.Host.UptimeSeconds, // Clean rounds to whole minutes
 	}
 	if showHostname {
 		snap.Hostname = privacy.Clean(d.Host.Hostname)
-	}
-	if d.Host.UptimeSeconds > 0 {
-		snap.UptimeSeconds = (d.Host.UptimeSeconds / 60) * 60
 	}
 	applyDiscoveryItems(snap, d.Items)
 
@@ -268,40 +266,40 @@ func normalizePlatform(p string) string {
 }
 
 var osIDMatchers = []struct {
-	substr string
-	id     string
+	id   string
+	subs []string
 }{
-	{"ubuntu", "ubuntu"},
-	{"raspberry pi", "raspbian"},
-	{"raspbian", "raspbian"},
-	{"debian", "debian"},
-	{"synology", "dsm"},
-	{"dsm", "dsm"},
-	{"arch", "arch"},
-	{"fedora", "fedora"},
-	{"opensuse", "opensuse"},
-	{"suse", "opensuse"},
-	{"mint", "linuxmint"},
-	{"manjaro", "manjaro"},
-	{"nixos", "nixos"},
-	{"alpine", "alpine"},
-	{"gentoo", "gentoo"},
-	{"pop!_os", "pop"},
-	{"pop os", "pop"},
-	{"elementary", "elementary"},
-	{"kali", "kali"},
-	{"cachyos", "cachyos"},
-	{"omarchy", "omarchy"},
-	{"macos", "macos"},
-	{"darwin", "macos"},
-	{"windows", "windows"},
+	{id: "ubuntu"},
+	{id: "raspbian", subs: []string{"raspberry pi", "raspbian"}},
+	{id: "debian"},
+	{id: "dsm", subs: []string{"synology", "dsm"}},
+	{id: "arch"},
+	{id: "fedora"},
+	{id: "opensuse", subs: []string{"suse"}},
+	{id: "linuxmint", subs: []string{"mint"}},
+	{id: "manjaro"},
+	{id: "nixos"},
+	{id: "alpine"},
+	{id: "gentoo"},
+	{id: "pop", subs: []string{"pop!_os", "pop os"}},
+	{id: "elementary"},
+	{id: "kali"},
+	{id: "cachyos"},
+	{id: "omarchy"},
+	{id: "macos", subs: []string{"macos", "darwin"}},
+	{id: "windows"},
 }
 
 func inferOSID(name string) string {
 	low := strings.ToLower(name)
 	for _, m := range osIDMatchers {
-		if strings.Contains(low, m.substr) {
+		if len(m.subs) == 0 && strings.Contains(low, m.id) {
 			return m.id
+		}
+		for _, sub := range m.subs {
+			if strings.Contains(low, sub) {
+				return m.id
+			}
 		}
 	}
 	return "linux"

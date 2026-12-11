@@ -20,7 +20,7 @@ const emblemGap = 3
 func FormatText(snap *snapshot.Snapshot, opts Options, colorize bool) string {
 	th, ok := GetTheme(opts.Theme)
 	if !ok {
-		th = themes["midnight"]
+		th = themes[ThemeMidnight]
 	}
 	osID, osIDLike := "", ""
 	if snap.OS != nil {

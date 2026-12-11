@@ -1,6 +1,7 @@
 package render
 
 import (
+	"cmp"
 	"fmt"
 	"image"
 	"image/color"
@@ -15,6 +16,7 @@ const (
 	MaxOutputPixels = 64_000_000
 	// MaxFooterRunes limits --footer length.
 	MaxFooterRunes = 60
+	iconInit       = "init"
 )
 
 // Options configures card layout and rendering.
@@ -240,11 +242,7 @@ func ComputeLayout(snap *snapshot.Snapshot, opts Options) (*Layout, error) {
 		W: float64(opts.Width) - 2*margin,
 		H: footerH,
 	}
-	ver := opts.Version
-	if ver == "" {
-		ver = "0.1.0"
-	}
-	lay.FooterLeft = "stocky-cli " + ver
+	lay.FooterLeft = "stocky-cli " + cmp.Or(opts.Version, "0.1.0")
 	lay.FooterCenter = footerCenter
 	lay.FooterRight = snap.CollectedAt
 	lay.FooterSz = 11.5 * zoom
@@ -527,22 +525,22 @@ func extractSpecs(snap *snapshot.Snapshot, opts Options) []SpecItem {
 		loadStr = fmt.Sprintf("%.2f · %.2f · %.2f", snap.Load[0], snap.Load[1], snap.Load[2])
 	}
 	for _, r := range []struct {
-		key, icon, label, val string
+		key, label, val string
 	}{
-		{"cpu", "cpu", "PROCESSOR", formatCPUSpec(snap.CPUSummary)},
-		{"gpu", "gpu", "GRAPHICS", formatGPUSpec(snap.GPUs)},
-		{"os", "os", "OPERATING SYSTEM", osPretty},
-		{"kernel", "kernel", "KERNEL", osKernel},
-		{"display", "display", "DISPLAY", formatDisplaySpec(snap.Displays)},
-		{"desktop", "desktop", "DESKTOP", formatDesktopSpec(snap.Desktop)},
-		{"shell", "shell", "SHELL", snap.Shell},
-		{"terminal", "terminal", "TERMINAL", snap.Terminal},
-		{"packages", "packages", "PACKAGES", formatPackagesSpec(snap.Packages)},
-		{"init", "init", "INIT SYSTEM", snap.Init},
-		{"board", "board", "BOARD / SOC", board},
-		{"load", "load", "LOAD AVERAGE", loadStr},
+		{"cpu", "PROCESSOR", formatCPUSpec(snap.CPUSummary)},
+		{"gpu", "GRAPHICS", formatGPUSpec(snap.GPUs)},
+		{"os", "OPERATING SYSTEM", osPretty},
+		{"kernel", "KERNEL", osKernel},
+		{"display", "DISPLAY", formatDisplaySpec(snap.Displays)},
+		{"desktop", "DESKTOP", formatDesktopSpec(snap.Desktop)},
+		{"shell", "SHELL", snap.Shell},
+		{"terminal", "TERMINAL", snap.Terminal},
+		{"packages", "PACKAGES", formatPackagesSpec(snap.Packages)},
+		{iconInit, "INIT SYSTEM", snap.Init},
+		{"board", "BOARD / SOC", board},
+		{"load", "LOAD AVERAGE", loadStr},
 	} {
-		add(r.key, r.icon, r.label, r.val)
+		add(r.key, r.key, r.label, r.val)
 	}
 	if len(out) < 4 && snap.Platform != "" {
 		add("arch", "cpu", "ARCHITECTURE", snap.Platform)
@@ -695,7 +693,7 @@ func extractChips(snap *snapshot.Snapshot, opts Options) []ChipItem {
 		out = append(out, ChipItem{Icon: "uptime", Label: "UPTIME", Value: formatUptime(snap.UptimeSeconds)})
 	}
 	if snap.VirtualType != "" && fieldAllowed("virtualization", opts) {
-		out = append(out, ChipItem{Icon: "init", Label: "ENV", Value: snap.VirtualType})
+		out = append(out, ChipItem{Icon: iconInit, Label: "ENV", Value: snap.VirtualType})
 	}
 	return out
 }
@@ -708,16 +706,11 @@ var emblemWords = map[string]string{
 }
 
 func resolveCardTitle(snap *snapshot.Snapshot, override string) string {
-	if t := strings.TrimSpace(override); t != "" {
-		return t
+	var osPretty string
+	if snap.OS != nil {
+		osPretty = snap.OS.Pretty
 	}
-	if snap.Model != "" {
-		return snap.Model
-	}
-	if snap.OS != nil && snap.OS.Pretty != "" {
-		return snap.OS.Pretty
-	}
-	return "Linux Machine"
+	return cmp.Or(strings.TrimSpace(override), snap.Model, osPretty, "Linux Machine")
 }
 
 func buildEmblemText(snap *snapshot.Snapshot) (word, sub string) {
@@ -731,14 +724,7 @@ func buildEmblemText(snap *snapshot.Snapshot) (word, sub string) {
 	} else {
 		word = "LINUX"
 	}
-	sub = snap.OS.Version
-	if sub == "" {
-		sub = snap.OS.Codename
-	}
-	if sub == "" {
-		sub = "rolling"
-	}
-	return word, sub
+	return word, cmp.Or(snap.OS.Version, snap.OS.Codename, "rolling")
 }
 
 func buildSubtitle(snap *snapshot.Snapshot) string {

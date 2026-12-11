@@ -203,16 +203,15 @@ func detectVirtLinux(fsys fs.FS) string {
 }
 
 func readUptimeLinux(fsys fs.FS) int64 {
-	raw := readFSTrimmed(fsys, "proc/uptime")
-	fields := strings.Fields(raw)
+	fields := strings.Fields(readFSTrimmed(fsys, "proc/uptime"))
 	if len(fields) == 0 {
 		return 0
 	}
 	sec, err := strconv.ParseFloat(fields[0], 64)
-	if err != nil || sec < 60 {
+	if err != nil {
 		return 0
 	}
-	return (int64(sec) / 60) * 60
+	return roundUptime(int64(sec))
 }
 
 var armParts = map[string]string{
@@ -360,20 +359,12 @@ func readMemLinux(fsys fs.FS) *snapshot.MemoryInfo {
 	if !hasAvail {
 		avail = vals["MemFree"] + vals["Buffers"] + vals["Cached"]
 	}
-	var used uint64
-	if total > avail {
-		used = total - avail
-	}
 	swapTotal := vals["SwapTotal"]
-	var swapUsed uint64
-	if swapTotal > vals["SwapFree"] {
-		swapUsed = swapTotal - vals["SwapFree"]
-	}
 	return &snapshot.MemoryInfo{
 		TotalBytes:     total,
-		UsedBytes:      used,
+		UsedBytes:      subFloor(total, avail),
 		SwapTotalBytes: swapTotal,
-		SwapUsedBytes:  swapUsed,
+		SwapUsedBytes:  subFloor(swapTotal, vals["SwapFree"]),
 	}
 }
 
@@ -409,10 +400,7 @@ func readDiskLinux(fsys fs.FS, opts Options, isSyno bool) *snapshot.DiskInfo {
 		}
 		bsize := uint64(st.Bsize)
 		total = st.Blocks * bsize
-		free := st.Bfree * bsize
-		if total > free {
-			used = total - free
-		}
+		used = subFloor(total, st.Bfree*bsize)
 	}
 	if total == 0 {
 		return nil

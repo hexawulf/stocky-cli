@@ -114,9 +114,9 @@ func mixColorInt(a, b color.RGBA, frac float64) color.RGBA {
 }
 
 func panelUnderlayColor(accent, onAccent color.RGBA) color.RGBA {
-	target := hexRGBA("#0B1120")
+	target := colorInk
 	if onAccent.R < 50 {
-		target = hexRGBA("#FFFFFF")
+		target = colorWhite
 	}
 	return mixColorInt(accent, target, panelUnderlayShade)
 }
@@ -193,14 +193,10 @@ func drawPanelArt(dst *image.RGBA, l *Layout, ns nineSlice, clip *image.Alpha, m
 	}
 	tint := mixColorInt(l.Accent, l.OnAccent, panelArtTintMix)
 	op16 := uint32(math.Round(panelArtOpacity * 0xffff))
-	vis := rect.Intersect(dst.Bounds())
 	db := dst.Bounds()
+	vis := rect.Intersect(db).Intersect(image.Rect(ns.bx, ns.by, ns.bx+ns.bw, ns.by+ns.bh))
 	for y := vis.Min.Y; y < vis.Max.Y; y++ {
-		py := y - ns.by
-		if py < 0 || py >= ns.bh {
-			continue
-		}
-		cRow := clipMaskRow(ns, clip, py)
+		cRow := clipMaskRow(ns, clip, y-ns.by)
 		mRow := scaled.Pix[(y-rect.Min.Y)*scaled.Stride:]
 		dRow := dst.Pix[(y-db.Min.Y)*dst.Stride:]
 		for x := vis.Min.X; x < vis.Max.X; x++ {
@@ -208,11 +204,7 @@ func drawPanelArt(dst *image.RGBA, l *Layout, ns nineSlice, clip *image.Alpha, m
 			if m == 0 {
 				continue
 			}
-			px := x - ns.bx
-			if px < 0 || px >= ns.bw {
-				continue
-			}
-			cov := clipMaskCol(ns, cRow, px)
+			cov := clipMaskCol(ns, cRow, x-ns.bx)
 			if cov == 0 {
 				continue
 			}
