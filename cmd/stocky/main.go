@@ -308,7 +308,7 @@ func renderAndWriteCard(snap *snapshot.Snapshot, rOpts render.Options, o *cardRu
 		}
 		return exitOK
 	}
-	if err := writeAtomic(outPath, pngBytes, o.force); err != nil {
+	if err := writeAtomic(outPath, pngBytes, o.force, 0o644); err != nil {
 		return fail(stderr, exitCodeFor(err, exitRuntime), err)
 	}
 	if o.shareMode {
@@ -473,11 +473,9 @@ func validateCommonCardFlags(theme, accent, title, footer string, timeout time.D
 	return exitOK
 }
 
-func writeAtomic(dst string, data []byte, force bool) error {
-	return writeAtomicMode(dst, data, force, 0o644)
-}
-
-func writeAtomicMode(dst string, data []byte, force bool, perm os.FileMode) error {
+// writeAtomic writes data to dst through a temp file and rename, refusing to
+// replace an existing dst unless force is set.
+func writeAtomic(dst string, data []byte, force bool, perm os.FileMode) error {
 	if !force {
 		if _, err := os.Stat(dst); err == nil {
 			return errRefuseOverwrite

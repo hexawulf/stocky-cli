@@ -365,7 +365,7 @@ func writeShareRecords(recs []shareRecord) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomicMode(p, append(data, '\n'), true, 0o600)
+	return writeAtomic(p, append(data, '\n'), true, 0o600)
 }
 
 func saveShareRecord(rec shareRecord) error {
