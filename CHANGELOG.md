@@ -9,7 +9,7 @@ GitHub Release notes.
 
 ## [Unreleased]
 
-## [1.4.0] - 2026-12-11
+## [1.4.0] - 2026-12-12
 
 Internal refactor, no behaviour change. Flags, help text, exit codes, error messages, JSON, the share API and PNG bytes are identical to 1.3.0.
 
