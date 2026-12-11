@@ -55,16 +55,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			printUsage(stdout)
 			return exitOK
 		case "collect", "push":
-			fmt.Fprintln(stderr, "planned for stocky-cli 0.2; today use Stocky's tools/stocky-collect.sh")
-			return exitUsage
+			return fail(stderr, exitUsage, "planned for stocky-cli 0.2; today use Stocky's tools/stocky-collect.sh")
 		case "share":
 			return runShareCmd(args[1:], stdin, stdout, stderr)
 		case "card":
 			args = args[1:]
 		default:
 			if !strings.HasPrefix(args[0], "-") {
-				fmt.Fprintf(stderr, "unknown command %q (run 'stocky help' for usage)\n", args[0])
-				return exitUsage
+				return failf(stderr, exitUsage, "unknown command %q (run 'stocky help' for usage)\n", args[0])
 			}
 		}
 	}
@@ -282,8 +280,7 @@ func loadOptionalLogo(path string, stderr io.Writer) (image.Image, int) {
 func writeSnapshotJSON(snap *snapshot.Snapshot, stdout, stderr io.Writer) int {
 	rawJSON, err := snap.MarshalJSONIndent()
 	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitCodeFor(err, exitRuntime)
+		return fail(stderr, exitCodeFor(err, exitRuntime), err)
 	}
 	_, _ = stdout.Write(rawJSON)
 	_, _ = stdout.Write([]byte("\n"))
@@ -297,8 +294,7 @@ func renderAndWriteCard(snap *snapshot.Snapshot, rOpts render.Options, o *cardRu
 	}
 	if outPath != "-" && !o.force {
 		if _, err := os.Stat(outPath); err == nil {
-			fmt.Fprintf(stderr, "refusing to overwrite existing file %q (pass -f/--force to overwrite)\n", outPath)
-			return exitOverwrite
+			return failf(stderr, exitOverwrite, "refusing to overwrite existing file %q (pass -f/--force to overwrite)\n", outPath)
 		}
 	}
 
@@ -308,14 +304,12 @@ func renderAndWriteCard(snap *snapshot.Snapshot, rOpts render.Options, o *cardRu
 	}
 	if outPath == "-" {
 		if _, err := stdout.Write(pngBytes); err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitRuntime
+			return fail(stderr, exitRuntime, err)
 		}
 		return exitOK
 	}
 	if err := writeAtomic(outPath, pngBytes, o.force); err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitCodeFor(err, exitRuntime)
+		return fail(stderr, exitCodeFor(err, exitRuntime), err)
 	}
 	if o.shareMode {
 		if !o.quiet {
@@ -453,32 +447,26 @@ func readSnapshotInput(path string, stdin io.Reader) ([]byte, error) {
 
 func validateCommonCardFlags(theme, accent, title, footer string, timeout time.Duration, requireHash bool, stderr io.Writer) int {
 	if _, ok := render.GetTheme(theme); !ok {
-		fmt.Fprintf(stderr, "unknown --theme %q (valid: %s)\n", theme, strings.Join(render.ThemeNames(), ", "))
-		return exitUsage
+		return failf(stderr, exitUsage, "unknown --theme %q (valid: %s)\n", theme, strings.Join(render.ThemeNames(), ", "))
 	}
 	if accent != "" && !strings.EqualFold(accent, "auto") {
 		if requireHash && !strings.HasPrefix(accent, "#") {
-			fmt.Fprintf(stderr, "invalid --accent %q (expected auto or #RRGGBB)\n", accent)
-			return exitUsage
+			return failf(stderr, exitUsage, "invalid --accent %q (expected auto or #RRGGBB)\n", accent)
 		}
 		if _, err := render.ParseHexColor(accent); err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitUsage
+			return fail(stderr, exitUsage, err)
 		}
 	}
 	if len([]rune(strings.TrimSpace(footer))) > render.MaxFooterRunes {
-		fmt.Fprintf(stderr, "--footer exceeds %d characters\n", render.MaxFooterRunes)
-		return exitUsage
+		return failf(stderr, exitUsage, "--footer exceeds %d characters\n", render.MaxFooterRunes)
 	}
 	if timeout <= 0 {
-		fmt.Fprintln(stderr, "--timeout must be positive")
-		return exitUsage
+		return fail(stderr, exitUsage, "--timeout must be positive")
 	}
 	for _, kv := range [][2]string{{"title", title}, {"footer", footer}} {
 		if kv[1] != "" {
 			if err := privacy.ValidateString(kv[0], kv[1]); err != nil {
-				fmt.Fprintln(stderr, err)
-				return exitPrivacy
+				return fail(stderr, exitPrivacy, err)
 			}
 		}
 	}
@@ -515,6 +503,18 @@ func writeAtomicMode(dst string, data []byte, force bool, perm os.FileMode) erro
 		return err
 	}
 	return nil
+}
+
+// fail prints msg to stderr and returns the exit code.
+func fail(stderr io.Writer, code int, msg any) int {
+	fmt.Fprintln(stderr, msg)
+	return code
+}
+
+// failf prints a formatted message to stderr and returns the exit code.
+func failf(stderr io.Writer, code int, format string, args ...any) int {
+	fmt.Fprintf(stderr, format, args...)
+	return code
 }
 
 var errRefuseOverwrite = errors.New("refusing to overwrite existing file")
