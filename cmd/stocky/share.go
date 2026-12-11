@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -110,11 +111,7 @@ func executeShareUpload(snap *snapshot.Snapshot, o *cardOptions, stdin io.Reader
 	}
 
 	w, h, _ := render.ParseSize(o.size)
-	rOpts := render.Options{
-		Width: w, Height: h, Scale: share.FixedScale, Theme: o.theme, Accent: o.accent,
-		Title: o.title, Footer: o.footer, Version: version,
-		Hide: parseCSVSet(o.hideList), Only: parseCSVSet(o.onlyList),
-	}
+	rOpts := o.toRenderOptions(w, h, share.FixedScale, nil)
 	colorize := shouldColorize(stdout)
 	if !o.quiet {
 		fmt.Fprint(stdout, render.FormatText(snap, rOpts, colorize))
@@ -287,14 +284,8 @@ func doShareHTTP(method, endpoint string, body []byte, bearer string) (*http.Res
 func reportShareHTTPError(resp *http.Response, body []byte, stderr io.Writer) int {
 	var er share.ErrorResponse
 	_ = json.Unmarshal(body, &er)
-	code := er.Error.Code
-	if code == "" {
-		code = fmt.Sprintf("http_%d", resp.StatusCode)
-	}
-	msg := er.Error.Message
-	if msg == "" {
-		msg = http.StatusText(resp.StatusCode)
-	}
+	code := cmp.Or(er.Error.Code, fmt.Sprintf("http_%d", resp.StatusCode))
+	msg := cmp.Or(er.Error.Message, http.StatusText(resp.StatusCode))
 	var extra string
 	if er.Error.Field != "" {
 		extra += " (field: " + er.Error.Field + ")"
@@ -310,10 +301,7 @@ func reportShareHTTPError(resp *http.Response, body []byte, stderr io.Writer) in
 }
 
 func defaultShareServer() string {
-	if v := strings.TrimSpace(os.Getenv("STOCKY_SHARE_URL")); v != "" {
-		return v
-	}
-	return share.DefaultPublicURL
+	return cmp.Or(strings.TrimSpace(os.Getenv("STOCKY_SHARE_URL")), share.DefaultPublicURL)
 }
 
 func validateServerURL(raw string) (*url.URL, error) {
