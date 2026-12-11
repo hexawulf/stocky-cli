@@ -95,12 +95,10 @@ func FromDiscovery(d *Discovery, showHostname bool) (*Snapshot, error) {
 		CPUSummary:    mapDiscoveryCPU(d.Host.CPUSummary),
 		MemorySummary: mapDiscoveryMemory(d.Host.MemorySummary),
 		Disk:          mapDiscoveryStorage(d.Host.StorageSummary),
+		UptimeSeconds: d.Host.UptimeSeconds, // Clean rounds to whole minutes
 	}
 	if showHostname {
 		snap.Hostname = privacy.Clean(d.Host.Hostname)
-	}
-	if d.Host.UptimeSeconds > 0 {
-		snap.UptimeSeconds = (d.Host.UptimeSeconds / 60) * 60
 	}
 	applyDiscoveryItems(snap, d.Items)
 
