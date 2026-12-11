@@ -53,6 +53,18 @@ func Clean(s string) string {
 	return out
 }
 
+var forbiddenPatterns = []struct {
+	re   *regexp.Regexp
+	desc string
+}{
+	{reMAC, "MAC address"},
+	{reUUID, "UUID"},
+	{reHexID, "machine/hex ID"},
+	{reHomePath, "user/home path"},
+	{reUserAt, "user@host or email"},
+	{reSerialKV, "serial/SSID/machine-id label"},
+}
+
 // ValidateString fails closed if val contains any disallowed privacy pattern
 // or raw control characters.
 func ValidateString(field, val string) error {
@@ -73,23 +85,10 @@ func ValidateString(field, val string) error {
 	if hasIPv6(val) {
 		return fmt.Errorf("privacy violation in %s: contains IPv6 address", field)
 	}
-	if reMAC.MatchString(val) {
-		return fmt.Errorf("privacy violation in %s: contains MAC address", field)
-	}
-	if reUUID.MatchString(val) {
-		return fmt.Errorf("privacy violation in %s: contains UUID", field)
-	}
-	if reHexID.MatchString(val) {
-		return fmt.Errorf("privacy violation in %s: contains machine/hex ID", field)
-	}
-	if reHomePath.MatchString(val) {
-		return fmt.Errorf("privacy violation in %s: contains user/home path", field)
-	}
-	if reUserAt.MatchString(val) {
-		return fmt.Errorf("privacy violation in %s: contains user@host or email", field)
-	}
-	if reSerialKV.MatchString(val) {
-		return fmt.Errorf("privacy violation in %s: contains serial/SSID/machine-id label", field)
+	for _, pat := range forbiddenPatterns {
+		if pat.re.MatchString(val) {
+			return fmt.Errorf("privacy violation in %s: contains %s", field, pat.desc)
+		}
 	}
 	return nil
 }
