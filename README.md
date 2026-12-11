@@ -179,4 +179,4 @@ MIT licence (see [LICENSE](LICENSE)).
 
 Panel background art: AI-generated with Google Gemini for this project.
 
-**stocky-cli `1.3.0`** · Erling Wulf Weinreich (0xWulf) · dev@0xwulf.dev
+**stocky-cli `1.4.0`** · Erling Wulf Weinreich (0xWulf) · dev@0xwulf.dev

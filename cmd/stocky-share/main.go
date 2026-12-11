@@ -23,7 +23,7 @@ import (
 )
 
 // Stamped from cmd/stocky/main.go via Makefile -ldflags "-X main.version=...".
-var version = "1.3.0"
+var version = "1.4.0"
 
 // Process exit codes.
 const (
