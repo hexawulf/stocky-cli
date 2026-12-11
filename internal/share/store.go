@@ -131,6 +131,10 @@ func (s *Store) CheckStorage(incoming int64) error {
 	return nil
 }
 
+func (s *Store) cardPaths(id string) (pngPath, htmlPath, metaPath string) {
+	return filepath.Join(s.cDir, id+".png"), filepath.Join(s.cDir, id+".html"), filepath.Join(s.metaDir, id+".json")
+}
+
 // Save writes c/<id>.png (0644), c/<id>.html (0644), and meta/<id>.json (0600)
 // atomically, using O_EXCL on meta/<id>.json to guarantee no ID overwrite.
 func (s *Store) Save(meta CardMeta, pngBytes, htmlBytes []byte) error {
@@ -154,9 +158,7 @@ func (s *Store) Save(meta CardMeta, pngBytes, htmlBytes []byte) error {
 		return err
 	}
 
-	pngPath := filepath.Join(s.cDir, meta.ID+".png")
-	htmlPath := filepath.Join(s.cDir, meta.ID+".html")
-	metaPath := filepath.Join(s.metaDir, meta.ID+".json")
+	pngPath, htmlPath, metaPath := s.cardPaths(meta.ID)
 
 	// Claim ID atomically via O_EXCL so two concurrent creates can never collide.
 	claim, err := os.OpenFile(metaPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -199,15 +201,9 @@ func (s *Store) Delete(id, token string) (bool, error) {
 	if !ValidID(id) {
 		return false, nil
 	}
-	meta, err := s.readMeta(id)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
+	meta, ok, err := s.readExistingMeta(id)
+	if err != nil || !ok || !VerifyToken(token, meta.TokenSHA256) {
 		return false, err
-	}
-	if !VerifyToken(token, meta.TokenSHA256) {
-		return false, nil
 	}
 	return s.removeFiles(id)
 }
@@ -217,24 +213,29 @@ func (s *Store) AdminRemove(id string) (bool, error) {
 	if !ValidID(id) {
 		return false, ErrInvalidID
 	}
-	if _, err := s.readMeta(id); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
+	_, ok, err := s.readExistingMeta(id)
+	if err != nil || !ok {
 		return false, err
 	}
 	return s.removeFiles(id)
 }
 
-func (s *Store) removeFiles(id string) (bool, error) {
-	paths := []string{
-		filepath.Join(s.cDir, id+".png"),
-		filepath.Join(s.cDir, id+".html"),
-		filepath.Join(s.metaDir, id+".json"),
+func (s *Store) readExistingMeta(id string) (CardMeta, bool, error) {
+	meta, err := s.readMeta(id)
+	if errors.Is(err, os.ErrNotExist) {
+		return CardMeta{}, false, nil
 	}
+	if err != nil {
+		return CardMeta{}, false, err
+	}
+	return meta, true, nil
+}
+
+func (s *Store) removeFiles(id string) (bool, error) {
+	pngPath, htmlPath, metaPath := s.cardPaths(id)
 	var freed int64
 	removedAny := false
-	for _, p := range paths {
+	for _, p := range [3]string{pngPath, htmlPath, metaPath} {
 		if fi, err := os.Stat(p); err == nil {
 			freed += fi.Size()
 		}
