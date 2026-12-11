@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -232,6 +233,15 @@ var armParts = map[string]string{
 	"0x41:0xd49": "ARM Neoverse-N2",
 }
 
+type rawProcCPU struct {
+	model       string
+	implementer string
+	part        string
+	logical     int
+	physCores   int
+	mhz         float64
+}
+
 func readCPULinux(fsys fs.FS, machineModel string) *snapshot.CPUInfo {
 	f, err := fsys.Open("proc/cpuinfo")
 	if err != nil {
@@ -239,80 +249,83 @@ func readCPULinux(fsys fs.FS, machineModel string) *snapshot.CPUInfo {
 	}
 	defer func() { _ = f.Close() }()
 
-	var (
-		modelName   string
-		implementer string
-		part        string
-		logical     int
-		physCores   int
-		mhz         float64
-	)
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := sc.Text()
-		idx := strings.IndexByte(line, ':')
-		if idx < 0 {
-			continue
-		}
-		k := strings.ToLower(strings.TrimSpace(line[:idx]))
-		v := strings.TrimSpace(line[idx+1:])
-		switch k {
-		case "processor":
-			logical++
-		case "model name":
-			if modelName == "" {
-				modelName = v
-			}
-		case "cpu implementer":
-			if implementer == "" {
-				implementer = strings.ToLower(v)
-			}
-		case "cpu part":
-			if part == "" {
-				part = strings.ToLower(v)
-			}
-		case "cpu cores":
-			if physCores == 0 {
-				physCores = parseSimpleInt(v)
-			}
-		case "cpu mhz":
-			if fval, ferr := strconv.ParseFloat(v, 64); ferr == nil && fval > mhz {
-				mhz = fval
-			}
-		}
-	}
-
-	if modelName == "" && implementer != "" && part != "" {
-		if armName, ok := armParts[implementer+":"+part]; ok {
-			modelName = armName
-		}
-	}
-	if pi, ok := detectPiProfile(machineModel); ok && pi.soc != "" {
-		if modelName == "" {
-			modelName = pi.soc
-		} else if !strings.Contains(modelName, pi.soc) {
-			modelName = modelName + " (" + pi.soc + ")"
-		}
-	}
-
-	maxMHz := int(math.Round(mhz))
-	if khzStr := readFSTrimmed(fsys, "sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq"); khzStr != "" {
-		if khz := parseSimpleInt(khzStr); khz > 0 {
-			maxMHz = khz / 1000
-		}
-	}
-	if physCores == 0 {
-		physCores = logical
-	}
-	if modelName == "" && logical == 0 {
+	raw := parseProcCPUInfo(f)
+	model := resolveCPUModelLinux(raw, machineModel)
+	if model == "" && raw.logical == 0 {
 		return nil
 	}
-	return &snapshot.CPUInfo{
-		Model:         modelName,
-		PhysicalCores: physCores,
-		LogicalCores:  logical,
-		MaxMHz:        maxMHz,
+	phys := raw.physCores
+	if phys == 0 {
+		phys = raw.logical
 	}
+	return &snapshot.CPUInfo{
+		Model:         model,
+		PhysicalCores: phys,
+		LogicalCores:  raw.logical,
+		MaxMHz:        resolveCPUMaxMHzLinux(fsys, raw.mhz),
+	}
+}
+
+func parseProcCPUInfo(r io.Reader) rawProcCPU {
+	var c rawProcCPU
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		k, v, ok := strings.Cut(sc.Text(), ":")
+		if !ok {
+			continue
+		}
+		c.applyField(strings.ToLower(strings.TrimSpace(k)), strings.TrimSpace(v))
+	}
+	return c
+}
+
+func (c *rawProcCPU) applyField(k, v string) {
+	switch k {
+	case "processor":
+		c.logical++
+	case "model name":
+		if c.model == "" {
+			c.model = v
+		}
+	case "cpu implementer":
+		if c.implementer == "" {
+			c.implementer = strings.ToLower(v)
+		}
+	case "cpu part":
+		if c.part == "" {
+			c.part = strings.ToLower(v)
+		}
+	case "cpu cores":
+		if c.physCores == 0 {
+			c.physCores = parseSimpleInt(v)
+		}
+	case "cpu mhz":
+		if fval, err := strconv.ParseFloat(v, 64); err == nil && fval > c.mhz {
+			c.mhz = fval
+		}
+	}
+}
+
+func resolveCPUModelLinux(c rawProcCPU, machineModel string) string {
+	model := c.model
+	if model == "" && c.implementer != "" && c.part != "" {
+		model = armParts[c.implementer+":"+c.part]
+	}
+	if pi, ok := detectPiProfile(machineModel); ok && pi.soc != "" {
+		if model == "" {
+			model = pi.soc
+		} else if !strings.Contains(model, pi.soc) {
+			model += " (" + pi.soc + ")"
+		}
+	}
+	return model
+}
+
+func resolveCPUMaxMHzLinux(fsys fs.FS, procMHz float64) int {
+	if khz := parseSimpleInt(readFSTrimmed(fsys, "sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")); khz > 0 {
+		return khz / 1000
+	}
+	return int(math.Round(procMHz))
 }
 
 func readMemLinux(fsys fs.FS) *snapshot.MemoryInfo {
