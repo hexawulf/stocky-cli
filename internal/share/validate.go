@@ -2,6 +2,7 @@ package share
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -56,6 +57,14 @@ func ValidateNoURLOrDomain(s string) error {
 	return nil
 }
 
+func badRequestErr(msg, field string) *APIError {
+	return NewAPIError(http.StatusBadRequest, "bad_request", msg, field)
+}
+
+func invalidOptionErr(msg, field string) *APIError {
+	return NewAPIError(http.StatusUnprocessableEntity, "invalid_option", msg, field)
+}
+
 // DecodeAndValidate decodes a stocky.share/1 JSON body (<= 64 KiB), drops any
 // hostname, re-runs fail-closed privacy validation, and checks every option
 // against strict allow-lists. Rejected user values are never echoed in errors.
@@ -65,33 +74,32 @@ func DecodeAndValidate(body []byte, version string) (*DecodedRequest, *APIError)
 	}
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil, NewAPIError(http.StatusBadRequest, "bad_request", "request body must be a single JSON object", "")
+		return nil, badRequestErr("request body must be a single JSON object", "")
 	}
 
 	var req Request
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		return nil, NewAPIError(http.StatusBadRequest, "bad_request", "invalid JSON payload or unknown field", "")
+		return nil, badRequestErr("invalid JSON payload or unknown field", "")
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); err != io.EOF {
-		return nil, NewAPIError(http.StatusBadRequest, "bad_request", "request body must contain a single JSON object", "")
+		return nil, badRequestErr("request body must contain a single JSON object", "")
 	}
-
 	if req.Schema != SchemaV1 {
-		return nil, NewAPIError(http.StatusBadRequest, "bad_request", "unsupported share schema", "schema")
+		return nil, badRequestErr("unsupported share schema", "schema")
 	}
 	cardRaw := bytes.TrimSpace(req.Card)
 	if len(cardRaw) == 0 || cardRaw[0] != '{' {
-		return nil, NewAPIError(http.StatusBadRequest, "bad_request", "card must be a JSON object", "card")
+		return nil, badRequestErr("card must be a JSON object", "card")
 	}
 
 	var cardProbe struct {
 		Schema string `json:"schema"`
 	}
 	if err := json.Unmarshal(cardRaw, &cardProbe); err != nil || cardProbe.Schema != snapshot.SchemaV1 {
-		return nil, NewAPIError(http.StatusBadRequest, "bad_request", "card schema must be stocky.card/1", "card.schema")
+		return nil, badRequestErr("card schema must be stocky.card/1", "card.schema")
 	}
 
 	// Parse with showHostname=false so hostname is always dropped.
@@ -99,10 +107,9 @@ func DecodeAndValidate(body []byte, version string) (*DecodedRequest, *APIError)
 	if err != nil {
 		var pe *snapshot.PrivacyError
 		if errors.As(err, &pe) {
-			field := extractPrivacyField(pe)
-			return nil, NewAPIError(http.StatusUnprocessableEntity, "privacy_violation", "field failed privacy validation", field)
+			return nil, NewAPIError(http.StatusUnprocessableEntity, "privacy_violation", "field failed privacy validation", extractPrivacyField(pe))
 		}
-		return nil, NewAPIError(http.StatusBadRequest, "bad_request", "invalid card snapshot", "card")
+		return nil, badRequestErr("invalid card snapshot", "card")
 	}
 	snap.Hostname = ""
 
@@ -116,87 +123,78 @@ func DecodeAndValidate(body []byte, version string) (*DecodedRequest, *APIError)
 		return nil, NewAPIError(http.StatusUnprocessableEntity, "invalid_card", "must not contain URLs or domain names", field)
 	}
 
-	opts, renderOpts, w, h, apiErr := ValidateOptions(req.Options, version)
+	opts, renderOpts, apiErr := ValidateOptions(req.Options, version)
 	if apiErr != nil {
 		return nil, apiErr
 	}
-
 	return &DecodedRequest{
 		Snapshot:   snap,
 		Options:    opts,
 		RenderOpts: renderOpts,
-		Width:      w,
-		Height:     h,
+		Width:      renderOpts.Width,
+		Height:     renderOpts.Height,
 	}, nil
 }
 
 // ValidateOptions validates share render options against allow-lists, privacy rules,
 // and URL/domain restrictions.
-func ValidateOptions(in Options, version string) (Options, render.Options, int, int, *APIError) {
+func ValidateOptions(in Options, version string) (Options, render.Options, *APIError) {
 	out := in
-	out.Theme = strings.ToLower(strings.TrimSpace(out.Theme))
-	if out.Theme == "" {
-		out.Theme = render.ThemeMidnight
-	}
+	out.Theme = cmp.Or(strings.ToLower(strings.TrimSpace(out.Theme)), render.ThemeMidnight)
 	if _, ok := render.GetTheme(out.Theme); !ok {
-		return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", "unsupported theme", "options.theme")
+		return Options{}, render.Options{}, invalidOptionErr("unsupported theme", "options.theme")
 	}
 
-	out.Size = strings.ToLower(strings.TrimSpace(out.Size))
-	if out.Size == "" {
-		out.Size = "og"
-	}
+	out.Size = cmp.Or(strings.ToLower(strings.TrimSpace(out.Size)), "og")
 	if !AllowedSizes[out.Size] {
-		return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", "unsupported size preset", "options.size")
+		return Options{}, render.Options{}, invalidOptionErr("unsupported size preset", "options.size")
 	}
 	w, h, err := render.ParseSize(out.Size)
 	if err != nil {
-		return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", "unsupported size preset", "options.size")
+		return Options{}, render.Options{}, invalidOptionErr("unsupported size preset", "options.size")
 	}
 
 	out.Accent = strings.TrimSpace(out.Accent)
 	if out.Accent == "" || strings.EqualFold(out.Accent, "auto") {
 		out.Accent = "auto"
-	} else {
-		if !strings.HasPrefix(out.Accent, "#") {
-			return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", "accent must be auto or #RRGGBB", "options.accent")
-		}
-		if _, err := render.ParseHexColor(out.Accent); err != nil {
-			return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", "accent must be auto or #RRGGBB", "options.accent")
-		}
+	} else if !strings.HasPrefix(out.Accent, "#") {
+		return Options{}, render.Options{}, invalidOptionErr("accent must be auto or #RRGGBB", "options.accent")
+	} else if _, err := render.ParseHexColor(out.Accent); err != nil {
+		return Options{}, render.Options{}, invalidOptionErr("accent must be auto or #RRGGBB", "options.accent")
 	}
 
+	out.Title = strings.TrimSpace(out.Title)
+	out.Footer = strings.TrimSpace(out.Footer)
 	for _, tf := range []struct {
 		name, val string
 		maxRunes  int
 	}{
-		{"options.title", strings.TrimSpace(out.Title), MaxTitleRunes},
-		{"options.footer", strings.TrimSpace(out.Footer), MaxFooterRunes},
+		{"options.title", out.Title, MaxTitleRunes},
+		{"options.footer", out.Footer, MaxFooterRunes},
 	} {
 		if utf8.RuneCountInString(tf.val) > tf.maxRunes {
-			return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", fmt.Sprintf("%s exceeds %d characters", tf.name, tf.maxRunes), tf.name)
+			return Options{}, render.Options{}, invalidOptionErr(fmt.Sprintf("%s exceeds %d characters", tf.name, tf.maxRunes), tf.name)
 		}
 		if err := privacy.ValidateString(tf.name, tf.val); err != nil {
-			return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "privacy_violation", "field failed privacy validation", tf.name)
+			return Options{}, render.Options{}, NewAPIError(http.StatusUnprocessableEntity, "privacy_violation", "field failed privacy validation", tf.name)
 		}
 		if err := ValidateNoURLOrDomain(tf.val); err != nil {
-			return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", "must not contain URLs or domain names", tf.name)
+			return Options{}, render.Options{}, invalidOptionErr("must not contain URLs or domain names", tf.name)
 		}
 	}
-	out.Title, out.Footer = strings.TrimSpace(out.Title), strings.TrimSpace(out.Footer)
 
 	hideSet, hideClean, apiErr := validateFieldList("options.hide", out.Hide)
 	if apiErr != nil {
-		return Options{}, render.Options{}, 0, 0, apiErr
+		return Options{}, render.Options{}, apiErr
 	}
 	onlySet, onlyClean, apiErr := validateFieldList("options.only", out.Only)
 	if apiErr != nil {
-		return Options{}, render.Options{}, 0, 0, apiErr
+		return Options{}, render.Options{}, apiErr
 	}
 	out.Hide = hideClean
 	out.Only = onlyClean
 
-	rOpts := render.Options{
+	return out, render.Options{
 		Width:   w,
 		Height:  h,
 		Scale:   FixedScale,
@@ -207,8 +205,7 @@ func ValidateOptions(in Options, version string) (Options, render.Options, int, 
 		Version: version,
 		Hide:    hideSet,
 		Only:    onlySet,
-	}
-	return out, rOpts, w, h, nil
+	}, nil
 }
 
 func validateFieldList(fieldName string, keys []string) (map[string]bool, []string, *APIError) {
@@ -216,14 +213,14 @@ func validateFieldList(fieldName string, keys []string) (map[string]bool, []stri
 		return nil, nil, nil
 	}
 	if len(keys) > len(AllowedFieldKeys) {
-		return nil, nil, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", "too many field keys", fieldName)
+		return nil, nil, invalidOptionErr("too many field keys", fieldName)
 	}
 	set := make(map[string]bool, len(keys))
 	clean := make([]string, 0, len(keys))
 	for _, raw := range keys {
 		k := strings.ToLower(strings.TrimSpace(raw))
 		if !AllowedFieldKeys[k] {
-			return nil, nil, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", "unknown field key", fieldName)
+			return nil, nil, invalidOptionErr("unknown field key", fieldName)
 		}
 		if !set[k] {
 			set[k] = true
