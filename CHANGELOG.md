@@ -27,6 +27,9 @@ Internal refactor, no behaviour change. Flags, help text, exit codes, error mess
 - **Lint gate tightened:** `.golangci.yml` enables `gocyclo` (20) and `gocognit` (25) for production code. Only the four hot pixel loops from 1.2.0/1.3.0 carry a `//nolint` with a reason.
 - **Gallery:** regenerated `docs/screenshots/` for `1.4.0`.
 
+### Security
+- **Go 1.26.12:** the `go` directive moves from `1.26.11` to `1.26.12`, which fixes `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052. `govulncheck` reports 0 vulnerabilities reachable from the code.
+
 ## [1.3.0] - 2026-12-08
 
 Adds tinted background art and a contrast-checked bottom gradient underlay to the left OS emblem tile, and fixes Windows display resolution and refresh-rate detection.
