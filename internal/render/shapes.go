@@ -16,7 +16,7 @@ import (
 // fillBackground paints the theme base background with a subtle accent wash
 // and a deterministic generative contour pattern seeded from non-private fields.
 // Uses precomputed 1D trig tables and deterministic parallel row strips for speed.
-func fillBackground(dst *image.RGBA, th Theme, accent color.RGBA, seedStr string) {
+func fillBackground(dst *image.RGBA, th Theme, accent color.RGBA, seedStr string) { //nolint:gocognit // hot pixel loop: CHANGELOG 1.2.0
 	b := dst.Bounds()
 	w, h := b.Dx(), b.Dy()
 	tintAmt := 0.035
@@ -280,7 +280,7 @@ func computeNineSlice(x, y, w, h, r, sw float64, stroke bool) nineSlice {
 	return ns
 }
 
-func drawUniformRoundedRect(dst *image.RGBA, x, y, w, h, r, sw float64, col color.RGBA, stroke bool) {
+func drawUniformRoundedRect(dst *image.RGBA, x, y, w, h, r, sw float64, col color.RGBA, stroke bool) { //nolint:gocognit,gocyclo // hot pixel loop: CHANGELOG 1.2.0
 	ns := computeNineSlice(x, y, w, h, r, sw, stroke)
 	bx, by, bw, bh := ns.bx, ns.by, ns.bw, ns.bh
 	leftW, topH, cutX, cutY, rc := ns.leftW, ns.topH, ns.cutX, ns.cutY, ns.rc
@@ -373,7 +373,7 @@ func fillRoundedRect(dst *image.RGBA, x, y, w, h, r float64, col color.RGBA) {
 	}
 }
 
-func fillGradientRoundedRect(dst *image.RGBA, x, y, w, h, r float64, c0, c1 color.RGBA) (nineSlice, *image.Alpha) {
+func fillGradientRoundedRect(dst *image.RGBA, x, y, w, h, r float64, c0, c1 color.RGBA) (nineSlice, *image.Alpha) { //nolint:gocognit,gocyclo // hot pixel loop: CHANGELOG 1.2.0
 	if w <= 0 || h <= 0 {
 		return nineSlice{}, nil
 	}
