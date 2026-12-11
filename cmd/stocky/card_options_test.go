@@ -66,7 +66,8 @@ func TestRegisterAndParseCardArgs(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var errBuf bytes.Buffer
-			got, code, ok := parseCardArgs(tc.args, &errBuf)
+			var got cardRunOpts
+			code, ok := parseFlagSet(newCardFlagSet(&got, &errBuf), tc.args, &errBuf)
 			if ok != tc.wantOK || code != tc.wantCode {
 				t.Fatalf("ok=%v code=%d, want ok=%v code=%d (stderr=%q)", ok, code, tc.wantOK, tc.wantCode, errBuf.String())
 			}

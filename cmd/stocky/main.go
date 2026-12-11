@@ -157,8 +157,7 @@ type cardRunOpts struct {
 	shareMode  bool
 }
 
-func parseCardArgs(args []string, stderr io.Writer) (cardRunOpts, int, bool) {
-	var o cardRunOpts
+func newCardFlagSet(o *cardRunOpts, stderr io.Writer) *flag.FlagSet {
 	fs := newFlagSet("stocky card", stderr)
 	registerCardFlags(fs, &o.cardOptions)
 	fs.BoolVar(&o.listThemes, "list-themes", false, "")
@@ -168,8 +167,7 @@ func parseCardArgs(args []string, stderr io.Writer) (cardRunOpts, int, bool) {
 	fs.BoolVar(&o.showVer, "version", false, "")
 	fs.BoolVar(&o.shareMode, "share", false, "")
 	fs.IntVar(&o.scale, "scale", 2, "")
-	code, ok := parseFlagSet(fs, args, stderr)
-	return o, code, ok
+	return fs
 }
 
 func validateCardRunOpts(o *cardRunOpts, stderr io.Writer) (int, int, int) {
@@ -207,8 +205,8 @@ func validateCardRunOpts(o *cardRunOpts, stderr io.Writer) (int, int, int) {
 
 func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	totalStart := time.Now()
-	o, code, ok := parseCardArgs(args, stderr)
-	if !ok {
+	var o cardRunOpts
+	if code, ok := parseFlagSet(newCardFlagSet(&o, stderr), args, stderr); !ok {
 		return code
 	}
 	if o.showVer {
