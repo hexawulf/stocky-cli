@@ -113,7 +113,7 @@ func boolAliasVar(fs *flag.FlagSet, p *bool, short, long string) {
 func registerCardFlags(fs *flag.FlagSet, o *cardOptions) {
 	stringAliasVar(fs, &o.output, "o", "output", "")
 	stringAliasVar(fs, &o.size, "s", "size", "og")
-	stringAliasVar(fs, &o.theme, "t", "theme", "midnight")
+	stringAliasVar(fs, &o.theme, "t", "theme", render.ThemeMidnight)
 	fs.StringVar(&o.accent, "accent", "auto", "")
 	fs.StringVar(&o.title, "title", "", "")
 	fs.StringVar(&o.footer, "footer", "", "")

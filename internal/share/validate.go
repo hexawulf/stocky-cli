@@ -136,7 +136,7 @@ func ValidateOptions(in Options, version string) (Options, render.Options, int, 
 	out := in
 	out.Theme = strings.ToLower(strings.TrimSpace(out.Theme))
 	if out.Theme == "" {
-		out.Theme = "midnight"
+		out.Theme = render.ThemeMidnight
 	}
 	if _, ok := render.GetTheme(out.Theme); !ok {
 		return Options{}, render.Options{}, 0, 0, NewAPIError(http.StatusUnprocessableEntity, "invalid_option", "unsupported theme", "options.theme")

@@ -28,9 +28,22 @@ type Theme struct {
 	ContourDelta  int
 }
 
+// Built-in card theme names.
+const (
+	ThemeMidnight = "midnight"
+	ThemePaper    = "paper"
+	ThemeEmber    = "ember"
+	ThemeGlacier  = "glacier"
+)
+
+var (
+	colorWhite = color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
+	colorInk   = color.RGBA{R: 0x0b, G: 0x11, B: 0x20, A: 0xff}
+)
+
 var themes = map[string]Theme{
-	"midnight": {
-		Name:          "midnight",
+	ThemeMidnight: {
+		Name:          ThemeMidnight,
 		Description:   "Deep slate dark theme (Stocky family default)",
 		Dark:          true,
 		Bg:            hexRGBA("#0B1120"),
@@ -45,8 +58,8 @@ var themes = map[string]Theme{
 		Danger:        hexRGBA("#F87171"),
 		ContourDelta:  7,
 	},
-	"paper": {
-		Name:          "paper",
+	ThemePaper: {
+		Name:          ThemePaper,
 		Description:   "Crisp light spec-sheet theme (Stocky family light)",
 		Dark:          false,
 		Bg:            hexRGBA("#F4F7FA"),
@@ -61,8 +74,8 @@ var themes = map[string]Theme{
 		Danger:        hexRGBA("#B91C1C"),
 		ContourDelta:  9,
 	},
-	"ember": {
-		Name:          "ember",
+	ThemeEmber: {
+		Name:          ThemeEmber,
 		Description:   "Warm obsidian and copper dark theme",
 		Dark:          true,
 		Bg:            hexRGBA("#15110E"),
@@ -77,8 +90,8 @@ var themes = map[string]Theme{
 		Danger:        hexRGBA("#FB7185"),
 		ContourDelta:  7,
 	},
-	"glacier": {
-		Name:          "glacier",
+	ThemeGlacier: {
+		Name:          ThemeGlacier,
 		Description:   "Cool frost-tinted light theme",
 		Dark:          false,
 		Bg:            hexRGBA("#EAF2F8"),
@@ -97,13 +110,13 @@ var themes = map[string]Theme{
 
 // ThemeNames returns the canonical ordered list of built-in theme names.
 func ThemeNames() []string {
-	return []string{"midnight", "paper", "ember", "glacier"}
+	return []string{ThemeMidnight, ThemePaper, ThemeEmber, ThemeGlacier}
 }
 
 // GetTheme returns a built-in theme by name.
 func GetTheme(name string) (Theme, bool) {
 	if name == "" {
-		name = "midnight"
+		name = ThemeMidnight
 	}
 	t, ok := themes[strings.ToLower(strings.TrimSpace(name))]
 	return t, ok
@@ -203,12 +216,10 @@ func relLuminance(c color.RGBA) float64 {
 
 // PickOnAccent chooses high-contrast text colour (#FFFFFF or #0B1120) over accent.
 func PickOnAccent(bg color.RGBA) color.RGBA {
-	white := hexRGBA("#FFFFFF")
-	ink := hexRGBA("#0B1120")
-	if ContrastRatio(white, bg) >= ContrastRatio(ink, bg) {
-		return white
+	if ContrastRatio(colorWhite, bg) >= ContrastRatio(colorInk, bg) {
+		return colorWhite
 	}
-	return ink
+	return colorInk
 }
 
 // EnsureAccentText adjusts an accent colour until its contrast against bg is >= 4.5:1.
@@ -216,14 +227,12 @@ func EnsureAccentText(fg, bg color.RGBA) color.RGBA {
 	if ContrastRatio(fg, bg) >= 4.5 {
 		return fg
 	}
-	target := hexRGBA("#FFFFFF")
+	target := colorWhite
 	if relLuminance(bg) > 0.5 {
-		target = hexRGBA("#0B1120")
+		target = colorInk
 	}
-	cur := fg
 	for i := 1; i <= 20; i++ {
-		t := float64(i) / 20.0
-		cand := mixColor(cur, target, t)
+		cand := mixColor(fg, target, float64(i)/20.0)
 		if ContrastRatio(cand, bg) >= 4.5 {
 			return cand
 		}
@@ -232,12 +241,7 @@ func EnsureAccentText(fg, bg color.RGBA) color.RGBA {
 }
 
 func mixColor(a, b color.RGBA, t float64) color.RGBA {
-	if t < 0 {
-		t = 0
-	}
-	if t > 1 {
-		t = 1
-	}
+	t = max(0, min(1, t))
 	lerp := func(x, y uint8) uint8 {
 		return uint8(math.Round(float64(x)*(1-t) + float64(y)*t))
 	}

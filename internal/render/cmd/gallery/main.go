@@ -37,13 +37,13 @@ type entry struct {
 }
 
 var showcaseEntries = []entry{
-	{"hero-pi5-midnight.png", "pi5.json", "midnight", "og", 2},
-	{"laptop-paper.png", "laptop.json", "paper", "og", 2},
-	{"desktop-ember.png", "desktop.json", "ember", "og", 2},
-	{"nas-glacier.png", "nas.json", "glacier", "og", 2},
-	{"macbook-midnight-square.png", "macbook.json", "midnight", "square", 1},
-	{"vps-paper-wide.png", "vps.json", "paper", "wide", 1},
-	{"windows-midnight.png", "windows.json", "midnight", "og", 1},
+	{"hero-pi5-midnight.png", "pi5.json", render.ThemeMidnight, "og", 2},
+	{"laptop-paper.png", "laptop.json", render.ThemePaper, "og", 2},
+	{"desktop-ember.png", "desktop.json", render.ThemeEmber, "og", 2},
+	{"nas-glacier.png", "nas.json", render.ThemeGlacier, "og", 2},
+	{"macbook-midnight-square.png", "macbook.json", render.ThemeMidnight, "square", 1},
+	{"vps-paper-wide.png", "vps.json", render.ThemePaper, "wide", 1},
+	{"windows-midnight.png", "windows.json", render.ThemeMidnight, "og", 1},
 }
 
 func main() {
@@ -215,12 +215,12 @@ func encodeBestPNG(img image.Image) []byte {
 
 func renderSheets(snapDir, outDir, ver string) {
 	names := []string{"pi5", "pizero", "nas", "laptop", "desktop", "vps", "macbook", "windows", "long", "sparse"}
-	for _, theme := range []string{"midnight", "paper"} {
+	for _, theme := range []string{render.ThemeMidnight, render.ThemePaper} {
 		const cols, rows, thumbW, thumbH, pad = 2, 5, 600, 315, 20
 		sheetW, sheetH := cols*thumbW+(cols+1)*pad, rows*thumbH+(rows+1)*pad
 		sheet := image.NewRGBA(image.Rect(0, 0, sheetW, sheetH))
 		bg := color.RGBA{R: 18, G: 22, B: 30, A: 255}
-		if theme == "paper" {
+		if theme == render.ThemePaper {
 			bg = color.RGBA{R: 226, G: 232, B: 240, A: 255}
 		}
 		draw.Draw(sheet, sheet.Bounds(), image.NewUniform(bg), image.Point{}, draw.Src)
@@ -241,10 +241,10 @@ func renderSheets(snapDir, outDir, ver string) {
 		fmt.Printf("wrote %s (%dx%d)\n", sheetPath, sheetW, sheetH)
 	}
 	for _, e := range []entry{
-		{"extra-desktop-ember-og.png", "desktop.json", "ember", "og", 1},
-		{"extra-nas-glacier-og.png", "nas.json", "glacier", "og", 1},
-		{"extra-macbook-midnight-square.png", "macbook.json", "midnight", "square", 1},
-		{"extra-vps-paper-wide.png", "vps.json", "paper", "wide", 1},
+		{"extra-desktop-ember-og.png", "desktop.json", render.ThemeEmber, "og", 1},
+		{"extra-nas-glacier-og.png", "nas.json", render.ThemeGlacier, "og", 1},
+		{"extra-macbook-midnight-square.png", "macbook.json", render.ThemeMidnight, "square", 1},
+		{"extra-vps-paper-wide.png", "vps.json", render.ThemePaper, "wide", 1},
 	} {
 		_, raw := renderEntry(snapDir, e, ver)
 		writeFileOrFatal(filepath.Join(outDir, e.file), raw)
