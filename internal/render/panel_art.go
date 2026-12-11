@@ -45,7 +45,7 @@ func defaultPanelArtMask() *image.Gray {
 
 // ScaleGrayMask scales an 8-bit grayscale mask to dstW x dstH using exact
 // integer area resampling only, so arm64 and amd64 produce identical bytes.
-func ScaleGrayMask(src *image.Gray, dstW, dstH int) *image.Gray {
+func ScaleGrayMask(src *image.Gray, dstW, dstH int) *image.Gray { //nolint:gocognit // hot pixel loop: CHANGELOG 1.3.0 integer art path
 	if src == nil || dstW <= 0 || dstH <= 0 {
 		return nil
 	}
