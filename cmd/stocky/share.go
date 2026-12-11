@@ -11,13 +11,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -199,11 +200,8 @@ func runShareDelete(ref, token, server string, serverExplicit bool, stdout, stde
 	}
 	recs, _ := loadShareRecords()
 	var matched *shareRecord
-	for i := range recs {
-		if recs[i].ID == id {
-			matched = &recs[i]
-			break
-		}
+	if i := slices.IndexFunc(recs, func(r shareRecord) bool { return r.ID == id }); i >= 0 {
+		matched = &recs[i]
 	}
 	if token == "" && matched != nil {
 		token = matched.Token
@@ -434,10 +432,5 @@ func parseCSVSlice(raw string) []string {
 	if len(set) == 0 {
 		return nil
 	}
-	out := make([]string, 0, len(set))
-	for k := range set {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(set))
 }
