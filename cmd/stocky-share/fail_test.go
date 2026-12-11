@@ -20,8 +20,10 @@ func TestFailHelpers(t *testing.T) {
 			wantErr:  "bad flag\n",
 		},
 		{
-			name:     "fail with string",
-			call:     func(b *bytes.Buffer) int { return fail(b, exitUsage, "usage: stocky-share admin rm [--data-dir DIR] <id>") },
+			name: "fail with string",
+			call: func(b *bytes.Buffer) int {
+				return fail(b, exitUsage, "usage: stocky-share admin rm [--data-dir DIR] <id>")
+			},
 			wantCode: exitUsage,
 			wantErr:  "usage: stocky-share admin rm [--data-dir DIR] <id>\n",
 		},
