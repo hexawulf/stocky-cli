@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -20,7 +21,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hexawulf/stocky-cli/internal/collect"
 	"github.com/hexawulf/stocky-cli/internal/render"
 	"github.com/hexawulf/stocky-cli/internal/share"
 	"github.com/hexawulf/stocky-cli/internal/snapshot"
@@ -37,103 +37,68 @@ type shareRecord struct {
 	Server    string `json:"server"`
 }
 
-type shareOpts struct {
-	theme, size, accent, title, footer, hideList, onlyList string
-	fromJSON, rootDir, server, deleteRef, token            string
-	logoPath, output                                       string
-	timeout                                                time.Duration
-	noProbes, yes, copyURL, listOnly, quiet, verbose       bool
-	showHostname                                           bool
-}
-
 func runShareCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("stocky share", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() { printUsage(stderr) }
+	fs := newFlagSet("stocky share", stderr)
 
-	var o shareOpts
-	strFlags := []struct {
-		p    *string
-		n, d string
-	}{
-		{&o.theme, "t", "midnight"}, {&o.theme, "theme", "midnight"},
-		{&o.size, "s", "og"}, {&o.size, "size", "og"},
-		{&o.accent, "accent", "auto"}, {&o.title, "title", ""}, {&o.footer, "footer", ""},
-		{&o.hideList, "hide", ""}, {&o.onlyList, "only", ""}, {&o.fromJSON, "from-json", ""},
-		{&o.rootDir, "root", ""}, {&o.server, "server", defaultShareServer()},
-		{&o.deleteRef, "delete", ""}, {&o.token, "token", ""},
-		{&o.logoPath, "logo", ""}, {&o.output, "o", ""}, {&o.output, "output", ""},
-	}
-	for _, f := range strFlags {
-		fs.StringVar(f.p, f.n, f.d, "")
-	}
-	for _, f := range []struct {
-		p *bool
-		n string
-	}{
-		{&o.noProbes, "no-probes"}, {&o.yes, "yes"}, {&o.copyURL, "copy"}, {&o.listOnly, "list"},
-		{&o.quiet, "q"}, {&o.quiet, "quiet"}, {&o.verbose, "v"}, {&o.verbose, "verbose"},
-		{&o.showHostname, "show-hostname"},
-	} {
-		fs.BoolVar(f.p, f.n, false, "")
-	}
-	fs.DurationVar(&o.timeout, "timeout", collect.DefaultTimeout, "")
+	var (
+		o         cardOptions
+		deleteRef string
+		token     string
+		listOnly  bool
+	)
+	registerCardFlags(fs, &o)
+	fs.StringVar(&deleteRef, "delete", "", "")
+	fs.StringVar(&token, "token", "", "")
+	fs.BoolVar(&listOnly, "list", false, "")
 
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return exitOK
-		}
-		return exitUsage
+	if code, ok := parseFlagSet(fs, args, stderr); !ok {
+		return code
 	}
-	if fs.NArg() > 0 {
-		fmt.Fprintf(stderr, "unexpected argument %q\n", fs.Arg(0))
-		return exitUsage
-	}
-	if o.listOnly {
+	if listOnly {
 		return runShareList(stdout, stderr)
 	}
-	if o.deleteRef != "" {
+	if deleteRef != "" {
 		explicit := false
 		fs.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "server" })
-		return runShareDelete(o.deleteRef, o.token, o.server, explicit, stdout, stderr)
+		return runShareDelete(deleteRef, token, o.server, explicit, stdout, stderr)
 	}
 	if code := validateShareFlags(&o, stderr); code != exitOK {
 		return code
 	}
-	snap, code := loadOrCollectSnapshot(o.fromJSON, o.rootDir, o.noProbes, false, o.timeout, o.verbose, stdin, stderr)
+	snap, code := loadOrCollectSnapshot(&o, false, stdin, stderr)
 	if code != exitOK {
 		return code
 	}
 	return executeShareUpload(snap, &o, stdin, stdout, stderr)
 }
 
-func validateShareFlags(o *shareOpts, stderr io.Writer) int {
-	fail := func(code int, msg string) int {
+func validateShareFlags(o *cardOptions, stderr io.Writer) int {
+	fail := func(msg string) int {
 		fmt.Fprintln(stderr, msg)
-		return code
+		return exitUsage
 	}
 	if o.showHostname {
-		return fail(exitUsage, "--show-hostname cannot be used with share (hostname is never uploaded)")
+		return fail("--show-hostname cannot be used with share (hostname is never uploaded)")
 	}
 	if o.logoPath != "" {
-		return fail(exitUsage, "--logo cannot be used with share (cards with custom logos cannot be uploaded)")
+		return fail("--logo cannot be used with share (cards with custom logos cannot be uploaded)")
 	}
 	if o.output == "-" {
-		return fail(exitUsage, "-o - cannot be combined with share")
+		return fail("-o - cannot be combined with share")
 	}
 	if !share.AllowedSizes[strings.ToLower(strings.TrimSpace(o.size))] {
-		return fail(exitUsage, fmt.Sprintf("unsupported --size %q for share (allowed: og, square, hd, wide)", o.size))
+		return fail(fmt.Sprintf("unsupported --size %q for share (allowed: og, square, hd, wide)", o.size))
 	}
 	if len([]rune(strings.TrimSpace(o.title))) > share.MaxTitleRunes {
-		return fail(exitUsage, fmt.Sprintf("--title exceeds %d characters", share.MaxTitleRunes))
+		return fail(fmt.Sprintf("--title exceeds %d characters", share.MaxTitleRunes))
 	}
 	if _, err := validateServerURL(o.server); err != nil {
-		return fail(exitUsage, err.Error())
+		return fail(err.Error())
 	}
 	return validateCommonCardFlags(o.theme, o.accent, o.title, o.footer, o.timeout, true, stderr)
 }
 
-func executeShareUpload(snap *snapshot.Snapshot, o *shareOpts, stdin io.Reader, stdout, stderr io.Writer) int {
+func executeShareUpload(snap *snapshot.Snapshot, o *cardOptions, stdin io.Reader, stdout, stderr io.Writer) int {
 	srvURL, err := validateServerURL(o.server)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -146,11 +111,7 @@ func executeShareUpload(snap *snapshot.Snapshot, o *shareOpts, stdin io.Reader, 
 	}
 
 	w, h, _ := render.ParseSize(o.size)
-	rOpts := render.Options{
-		Width: w, Height: h, Scale: share.FixedScale, Theme: o.theme, Accent: o.accent,
-		Title: o.title, Footer: o.footer, Version: version,
-		Hide: parseCSVSet(o.hideList), Only: parseCSVSet(o.onlyList),
-	}
+	rOpts := o.toRenderOptions(w, h, share.FixedScale, nil)
 	colorize := shouldColorize(stdout)
 	if !o.quiet {
 		fmt.Fprint(stdout, render.FormatText(snap, rOpts, colorize))
@@ -323,14 +284,8 @@ func doShareHTTP(method, endpoint string, body []byte, bearer string) (*http.Res
 func reportShareHTTPError(resp *http.Response, body []byte, stderr io.Writer) int {
 	var er share.ErrorResponse
 	_ = json.Unmarshal(body, &er)
-	code := er.Error.Code
-	if code == "" {
-		code = fmt.Sprintf("http_%d", resp.StatusCode)
-	}
-	msg := er.Error.Message
-	if msg == "" {
-		msg = http.StatusText(resp.StatusCode)
-	}
+	code := cmp.Or(er.Error.Code, fmt.Sprintf("http_%d", resp.StatusCode))
+	msg := cmp.Or(er.Error.Message, http.StatusText(resp.StatusCode))
 	var extra string
 	if er.Error.Field != "" {
 		extra += " (field: " + er.Error.Field + ")"
@@ -346,10 +301,7 @@ func reportShareHTTPError(resp *http.Response, body []byte, stderr io.Writer) in
 }
 
 func defaultShareServer() string {
-	if v := strings.TrimSpace(os.Getenv("STOCKY_SHARE_URL")); v != "" {
-		return v
-	}
-	return share.DefaultPublicURL
+	return cmp.Or(strings.TrimSpace(os.Getenv("STOCKY_SHARE_URL")), share.DefaultPublicURL)
 }
 
 func validateServerURL(raw string) (*url.URL, error) {
