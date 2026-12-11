@@ -1,6 +1,7 @@
 package render
 
 import (
+	"cmp"
 	"fmt"
 	"image"
 	"image/color"
@@ -241,11 +242,7 @@ func ComputeLayout(snap *snapshot.Snapshot, opts Options) (*Layout, error) {
 		W: float64(opts.Width) - 2*margin,
 		H: footerH,
 	}
-	ver := opts.Version
-	if ver == "" {
-		ver = "0.1.0"
-	}
-	lay.FooterLeft = "stocky-cli " + ver
+	lay.FooterLeft = "stocky-cli " + cmp.Or(opts.Version, "0.1.0")
 	lay.FooterCenter = footerCenter
 	lay.FooterRight = snap.CollectedAt
 	lay.FooterSz = 11.5 * zoom
@@ -709,16 +706,11 @@ var emblemWords = map[string]string{
 }
 
 func resolveCardTitle(snap *snapshot.Snapshot, override string) string {
-	if t := strings.TrimSpace(override); t != "" {
-		return t
+	var osPretty string
+	if snap.OS != nil {
+		osPretty = snap.OS.Pretty
 	}
-	if snap.Model != "" {
-		return snap.Model
-	}
-	if snap.OS != nil && snap.OS.Pretty != "" {
-		return snap.OS.Pretty
-	}
-	return "Linux Machine"
+	return cmp.Or(strings.TrimSpace(override), snap.Model, osPretty, "Linux Machine")
 }
 
 func buildEmblemText(snap *snapshot.Snapshot) (word, sub string) {
@@ -732,14 +724,7 @@ func buildEmblemText(snap *snapshot.Snapshot) (word, sub string) {
 	} else {
 		word = "LINUX"
 	}
-	sub = snap.OS.Version
-	if sub == "" {
-		sub = snap.OS.Codename
-	}
-	if sub == "" {
-		sub = "rolling"
-	}
-	return word, sub
+	return word, cmp.Or(snap.OS.Version, snap.OS.Codename, "rolling")
 }
 
 func buildSubtitle(snap *snapshot.Snapshot) string {
