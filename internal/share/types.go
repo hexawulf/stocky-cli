@@ -114,8 +114,6 @@ type DecodedRequest struct {
 	Snapshot   *snapshot.Snapshot
 	Options    Options
 	RenderOpts render.Options
-	Width      int
-	Height     int
 }
 
 // CardMeta is the on-disk metadata stored in meta/<id>.json (0600).

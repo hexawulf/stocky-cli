@@ -6,6 +6,8 @@ run:
 linters:
   enable:
     - errcheck
+    - gocognit
+    - gocyclo
     - gocritic
     - gosec
     - govet
@@ -15,6 +17,10 @@ linters:
     - staticcheck
     - unused
   settings:
+    gocognit:
+      min-complexity: 25
+    gocyclo:
+      min-complexity: 20
     errcheck:
       exclude-functions:
         - fmt.Fprint
@@ -34,3 +40,8 @@ linters:
         linters:
           - gosec
           - errcheck
+      # Complexity gates cover production code; table-driven tests stay long by design.
+      - path: _test\.go$
+        linters:
+          - gocognit
+          - gocyclo

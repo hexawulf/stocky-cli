@@ -65,11 +65,8 @@ func collectPlatform(ctx context.Context, opts Options, snap *snapshot.Snapshot)
 		}},
 		{"uptime", func(_ context.Context) bool {
 			r, _, _ := procGetTickCount64.Call()
-			if sec := int64(r / 1000); sec >= 60 {
-				snap.UptimeSeconds = (sec / 60) * 60
-				return true
-			}
-			return false
+			snap.UptimeSeconds = roundUptime(int64(r / 1000))
+			return snap.UptimeSeconds > 0
 		}},
 		{"cpu", func(_ context.Context) bool {
 			snap.CPUSummary = readCPUWindows()
@@ -216,19 +213,11 @@ func readMemWindows() *snapshot.MemoryInfo {
 	if r == 0 || st.TotalPhys == 0 {
 		return nil
 	}
-	used := uint64(0)
-	if st.TotalPhys > st.AvailPhys {
-		used = st.TotalPhys - st.AvailPhys
-	}
-	var swapTotal, swapUsed uint64
-	if st.TotalPageFile > st.TotalPhys {
-		swapTotal = st.TotalPageFile - st.TotalPhys
-		if st.TotalPageFile > st.AvailPageFile {
-			commitUsed := st.TotalPageFile - st.AvailPageFile
-			if commitUsed > used {
-				swapUsed = commitUsed - used
-			}
-		}
+	used := subFloor(st.TotalPhys, st.AvailPhys)
+	swapTotal := subFloor(st.TotalPageFile, st.TotalPhys)
+	var swapUsed uint64
+	if swapTotal > 0 {
+		swapUsed = subFloor(subFloor(st.TotalPageFile, st.AvailPageFile), used)
 	}
 	return &snapshot.MemoryInfo{
 		TotalBytes:     st.TotalPhys,
@@ -247,16 +236,12 @@ func readDiskWindows() *snapshot.DiskInfo {
 	if err := windows.GetDiskFreeSpaceEx(root, &avail, &total, &free); err != nil || total == 0 {
 		return nil
 	}
-	var used uint64
-	if total > free {
-		used = total - free
-	}
 	fsBuf := make([]uint16, 64)
 	_ = windows.GetVolumeInformation(root, nil, 0, nil, nil, nil, &fsBuf[0], uint32(len(fsBuf)))
 	return &snapshot.DiskInfo{
 		Mount:      `C:\`,
 		TotalBytes: total,
-		UsedBytes:  used,
+		UsedBytes:  subFloor(total, free),
 		FSType:     windows.UTF16ToString(fsBuf),
 	}
 }

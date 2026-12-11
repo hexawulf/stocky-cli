@@ -173,8 +173,8 @@ func TestDecodeAndValidate(t *testing.T) {
 		if dec.Snapshot.Hostname != "" {
 			t.Errorf("hostname was not stripped: %q", dec.Snapshot.Hostname)
 		}
-		if dec.RenderOpts.Scale != FixedScale || dec.Width != 1080 || dec.Height != 1080 {
-			t.Errorf("unexpected render dims: %dx%d @%dx", dec.Width, dec.Height, dec.RenderOpts.Scale)
+		if dec.RenderOpts.Scale != FixedScale || dec.RenderOpts.Width != 1080 || dec.RenderOpts.Height != 1080 {
+			t.Errorf("unexpected render dims: %dx%d @%dx", dec.RenderOpts.Width, dec.RenderOpts.Height, dec.RenderOpts.Scale)
 		}
 	})
 

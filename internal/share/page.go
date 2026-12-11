@@ -2,6 +2,7 @@ package share
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"html/template"
 	"strings"
@@ -114,19 +115,11 @@ var cardPageTmpl = template.Must(template.New("card").Parse(`<!DOCTYPE html>
 // BuildPageData constructs template data from a validated snapshot, options, and URLs.
 func BuildPageData(id string, snap *snapshot.Snapshot, opts Options, publicURL string, pxW, pxH int, createdDate string) PageData {
 	base := strings.TrimRight(publicURL, "/")
-	title := strings.TrimSpace(opts.Title)
-	var osStr, cpuStr, memStr string
+	var model, osStr, cpuStr, memStr string
 	if snap != nil {
-		if title == "" {
-			title = strings.TrimSpace(snap.Model)
-		}
+		model = strings.TrimSpace(snap.Model)
 		if snap.OS != nil {
-			if osStr = strings.TrimSpace(snap.OS.Pretty); osStr == "" {
-				osStr = strings.TrimSpace(snap.OS.Name)
-			}
-			if title == "" {
-				title = osStr
-			}
+			osStr = cmp.Or(strings.TrimSpace(snap.OS.Pretty), strings.TrimSpace(snap.OS.Name))
 		}
 		if snap.CPUSummary != nil {
 			cpuStr = strings.TrimSpace(snap.CPUSummary.Model)
@@ -135,19 +128,21 @@ func BuildPageData(id string, snap *snapshot.Snapshot, opts Options, publicURL s
 			memStr = formatMemSummary(snap.MemorySummary.TotalBytes)
 		}
 	}
-	if title == "" {
-		title = "Linux Machine"
-	}
-	desc := joinNonEmpty(" · ", osStr, cpuStr, memStr)
-	if desc == "" {
-		desc = "Machine spec card generated with stocky-cli"
-	}
+	title := cmp.Or(strings.TrimSpace(opts.Title), model, osStr, "Linux Machine")
+	desc := cmp.Or(joinNonEmpty(" · ", osStr, cpuStr, memStr), "Machine spec card generated with stocky-cli")
 	return PageData{
-		ID: id, Title: title, PageTitle: title + " — stocky card",
-		Description: desc, AltText: "Spec card: " + joinNonEmpty(", ", title, osStr, cpuStr),
-		CardURL: base + "/c/" + id, ImageURL: base + "/c/" + id + ".png",
-		ImagePath: "/c/" + id + ".png", DownloadName: "stocky-" + id + ".png",
-		Width: pxW, Height: pxH, CreatedDate: createdDate,
+		ID:           id,
+		Title:        title,
+		PageTitle:    title + " — stocky card",
+		Description:  desc,
+		AltText:      "Spec card: " + joinNonEmpty(", ", title, osStr, cpuStr),
+		CardURL:      base + "/c/" + id,
+		ImageURL:     base + "/c/" + id + ".png",
+		ImagePath:    "/c/" + id + ".png",
+		DownloadName: "stocky-" + id + ".png",
+		Width:        pxW,
+		Height:       pxH,
+		CreatedDate:  createdDate,
 		ReportMailto: "mailto:dev@0xwulf.dev?subject=Report%20card%20" + id,
 		InstallCmd:   "curl -fsSL https://linux-machine.com/install.sh | sh",
 	}

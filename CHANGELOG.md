@@ -9,6 +9,27 @@ GitHub Release notes.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-12
+
+Internal refactor, no behaviour change. Flags, help text, exit codes, error messages, JSON, the share API and PNG bytes are identical to 1.3.0.
+
+### Changed
+- **Internal refactor, no behaviour change:** proved against the 1.3.0 binary built with the same version string: 234 CLI cases (stdout, stderr and exit code), 280 PNG cards (10 fixtures × 4 themes × og/square/wide/hd × scale 1/2) and 1,370 privacy-corpus runs are byte-identical.
+- **Card and share flags defined once:** `stocky card` and `stocky share` register their 19 common flags from one `cardOptions` struct and one function.
+- **Smaller, simpler functions (gocyclo / gocognit, before → after):**
+  - `runCard`: 53 / 63 → 14 / 15
+  - `FromDiscovery`: 37 / 54 → 4 / 3
+  - `extractSpecs`: 34 / 48 → 10 / 10
+  - `(*Snapshot).Validate`: 29 / 45 → 6 / 5 (checks run in the same order, so the first error is unchanged)
+  - `(*Snapshot).Clean`: 27 / 42 → 2 / 1
+  - `readCPULinux`: 29 / 37 → 5 / 4
+- **Lines (non-test Go):** code `7,560` → `7,536`; physical `8,535` → `8,534`. Repeated literals are named constants (`goconst` 16 → 0, `unparam` 1 → 0).
+- **Lint gate tightened:** `.golangci.yml` enables `gocyclo` (20) and `gocognit` (25) for production code. Only the four hot pixel loops from 1.2.0/1.3.0 carry a `//nolint` with a reason.
+- **Gallery:** regenerated `docs/screenshots/` for `1.4.0`.
+
+### Security
+- **Go 1.26.12:** the `go` directive moves from `1.26.11` to `1.26.12`, which fixes `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052. `govulncheck` reports 0 vulnerabilities reachable from the code.
+
 ## [1.3.0] - 2026-12-08
 
 Adds tinted background art and a contrast-checked bottom gradient underlay to the left OS emblem tile, and fixes Windows display resolution and refresh-rate detection.

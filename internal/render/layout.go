@@ -1,6 +1,7 @@
 package render
 
 import (
+	"cmp"
 	"fmt"
 	"image"
 	"image/color"
@@ -15,6 +16,7 @@ const (
 	MaxOutputPixels = 64_000_000
 	// MaxFooterRunes limits --footer length.
 	MaxFooterRunes = 60
+	iconInit       = "init"
 )
 
 // Options configures card layout and rendering.
@@ -240,11 +242,7 @@ func ComputeLayout(snap *snapshot.Snapshot, opts Options) (*Layout, error) {
 		W: float64(opts.Width) - 2*margin,
 		H: footerH,
 	}
-	ver := opts.Version
-	if ver == "" {
-		ver = "0.1.0"
-	}
-	lay.FooterLeft = "stocky-cli " + ver
+	lay.FooterLeft = "stocky-cli " + cmp.Or(opts.Version, "0.1.0")
 	lay.FooterCenter = footerCenter
 	lay.FooterRight = snap.CollectedAt
 	lay.FooterSz = 11.5 * zoom
@@ -515,89 +513,113 @@ func extractSpecs(snap *snapshot.Snapshot, opts Options) []SpecItem {
 		}
 		out = append(out, SpecItem{Key: key, Icon: icon, Label: label, Value: val})
 	}
-	if snap.CPUSummary != nil && snap.CPUSummary.Model != "" {
-		v := snap.CPUSummary.Model
-		var extra []string
-		if snap.CPUSummary.LogicalCores > 0 {
-			if snap.CPUSummary.PhysicalCores > 0 && snap.CPUSummary.PhysicalCores != snap.CPUSummary.LogicalCores {
-				extra = append(extra, fmt.Sprintf("%dC/%dT", snap.CPUSummary.PhysicalCores, snap.CPUSummary.LogicalCores))
-			} else {
-				extra = append(extra, fmt.Sprintf("%dC", snap.CPUSummary.LogicalCores))
-			}
-		}
-		if snap.CPUSummary.MaxMHz > 0 {
-			ghz := strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", float64(snap.CPUSummary.MaxMHz)/1000.0), "0"), ".")
-			extra = append(extra, ghz+" GHz")
-		}
-		if len(extra) > 0 {
-			v += " · " + strings.Join(extra, " @ ")
-		}
-		add("cpu", "cpu", "PROCESSOR", v)
+	var osPretty, osKernel, loadStr string
+	if snap.OS != nil {
+		osPretty, osKernel = snap.OS.Pretty, snap.OS.Kernel
 	}
-	if len(snap.GPUs) > 0 {
-		v := snap.GPUs[0].Name
-		if snap.GPUs[0].VRAMBytes > 0 {
-			v += " (" + formatBytesShort(snap.GPUs[0].VRAMBytes) + ")"
-		}
-		if len(snap.GPUs) > 1 {
-			v += fmt.Sprintf(" +%d", len(snap.GPUs)-1)
-		}
-		add("gpu", "gpu", "GRAPHICS", v)
-	}
-	if snap.OS != nil && snap.OS.Pretty != "" {
-		add("os", "os", "OPERATING SYSTEM", snap.OS.Pretty)
-	}
-	if snap.OS != nil && snap.OS.Kernel != "" {
-		add("kernel", "kernel", "KERNEL", snap.OS.Kernel)
-	}
-	if len(snap.Displays) > 0 {
-		d := snap.Displays[0]
-		v := d.Resolution
-		if d.RefreshHz > 0 {
-			v += fmt.Sprintf(" @ %d Hz", d.RefreshHz)
-		}
-		if len(snap.Displays) > 1 {
-			v += fmt.Sprintf(" (+%d)", len(snap.Displays)-1)
-		}
-		add("display", "display", "DISPLAY", v)
-	}
-	if snap.Desktop != nil && snap.Desktop.Name != "" {
-		v := snap.Desktop.Name
-		if snap.Desktop.Session != "" {
-			v += " (" + snap.Desktop.Session + ")"
-		}
-		add("desktop", "desktop", "DESKTOP", v)
-	}
-	if snap.Shell != "" {
-		add("shell", "shell", "SHELL", snap.Shell)
-	}
-	if snap.Terminal != "" {
-		add("terminal", "terminal", "TERMINAL", snap.Terminal)
-	}
-	if len(snap.Packages) > 0 {
-		parts := make([]string, 0, min(len(snap.Packages), 3))
-		for i, p := range snap.Packages {
-			if i >= 3 {
-				parts = append(parts, fmt.Sprintf("+%d more", len(snap.Packages)-3))
-				break
-			}
-			parts = append(parts, fmt.Sprintf("%d %s", p.Count, p.Manager))
-		}
-		add("packages", "packages", "PACKAGES", strings.Join(parts, ", "))
-	}
-	if snap.Init != "" {
-		add("init", "init", "INIT SYSTEM", snap.Init)
-	}
-	if snap.Board != "" && !strings.Contains(snap.Model, snap.Board) {
-		add("board", "board", "BOARD / SOC", snap.Board)
+	board := snap.Board
+	if board != "" && strings.Contains(snap.Model, board) {
+		board = ""
 	}
 	if len(snap.Load) == 3 {
-		add("load", "load", "LOAD AVERAGE", fmt.Sprintf("%.2f · %.2f · %.2f", snap.Load[0], snap.Load[1], snap.Load[2]))
+		loadStr = fmt.Sprintf("%.2f · %.2f · %.2f", snap.Load[0], snap.Load[1], snap.Load[2])
+	}
+	for _, r := range []struct {
+		key, label, val string
+	}{
+		{"cpu", "PROCESSOR", formatCPUSpec(snap.CPUSummary)},
+		{"gpu", "GRAPHICS", formatGPUSpec(snap.GPUs)},
+		{"os", "OPERATING SYSTEM", osPretty},
+		{"kernel", "KERNEL", osKernel},
+		{"display", "DISPLAY", formatDisplaySpec(snap.Displays)},
+		{"desktop", "DESKTOP", formatDesktopSpec(snap.Desktop)},
+		{"shell", "SHELL", snap.Shell},
+		{"terminal", "TERMINAL", snap.Terminal},
+		{"packages", "PACKAGES", formatPackagesSpec(snap.Packages)},
+		{iconInit, "INIT SYSTEM", snap.Init},
+		{"board", "BOARD / SOC", board},
+		{"load", "LOAD AVERAGE", loadStr},
+	} {
+		add(r.key, r.key, r.label, r.val)
 	}
 	if len(out) < 4 && snap.Platform != "" {
 		add("arch", "cpu", "ARCHITECTURE", snap.Platform)
 	}
 	return out
+}
+
+func formatCPUSpec(c *snapshot.CPUInfo) string {
+	if c == nil || c.Model == "" {
+		return ""
+	}
+	var extra []string
+	if c.LogicalCores > 0 {
+		if c.PhysicalCores > 0 && c.PhysicalCores != c.LogicalCores {
+			extra = append(extra, fmt.Sprintf("%dC/%dT", c.PhysicalCores, c.LogicalCores))
+		} else {
+			extra = append(extra, fmt.Sprintf("%dC", c.LogicalCores))
+		}
+	}
+	if c.MaxMHz > 0 {
+		ghz := strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", float64(c.MaxMHz)/1000.0), "0"), ".")
+		extra = append(extra, ghz+" GHz")
+	}
+	if len(extra) == 0 {
+		return c.Model
+	}
+	return c.Model + " · " + strings.Join(extra, " @ ")
+}
+
+func formatGPUSpec(gpus []snapshot.GPUInfo) string {
+	if len(gpus) == 0 {
+		return ""
+	}
+	v := gpus[0].Name
+	if gpus[0].VRAMBytes > 0 {
+		v += " (" + formatBytesShort(gpus[0].VRAMBytes) + ")"
+	}
+	if len(gpus) > 1 {
+		v += fmt.Sprintf(" +%d", len(gpus)-1)
+	}
+	return v
+}
+
+func formatDisplaySpec(displays []snapshot.DisplayInfo) string {
+	if len(displays) == 0 {
+		return ""
+	}
+	v := displays[0].Resolution
+	if displays[0].RefreshHz > 0 {
+		v += fmt.Sprintf(" @ %d Hz", displays[0].RefreshHz)
+	}
+	if len(displays) > 1 {
+		v += fmt.Sprintf(" (+%d)", len(displays)-1)
+	}
+	return v
+}
+
+func formatDesktopSpec(d *snapshot.DesktopInfo) string {
+	if d == nil || d.Name == "" {
+		return ""
+	}
+	if d.Session != "" {
+		return d.Name + " (" + d.Session + ")"
+	}
+	return d.Name
+}
+
+func formatPackagesSpec(pkgs []snapshot.PackageCount) string {
+	if len(pkgs) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, min(len(pkgs), 4))
+	for _, p := range pkgs[:min(len(pkgs), 3)] {
+		parts = append(parts, fmt.Sprintf("%d %s", p.Count, p.Manager))
+	}
+	if len(pkgs) > 3 {
+		parts = append(parts, fmt.Sprintf("+%d more", len(pkgs)-3))
+	}
+	return strings.Join(parts, ", ")
 }
 
 func extractMeters(snap *snapshot.Snapshot, opts Options, th Theme, accent color.RGBA) []MeterItem {
@@ -671,7 +693,7 @@ func extractChips(snap *snapshot.Snapshot, opts Options) []ChipItem {
 		out = append(out, ChipItem{Icon: "uptime", Label: "UPTIME", Value: formatUptime(snap.UptimeSeconds)})
 	}
 	if snap.VirtualType != "" && fieldAllowed("virtualization", opts) {
-		out = append(out, ChipItem{Icon: "init", Label: "ENV", Value: snap.VirtualType})
+		out = append(out, ChipItem{Icon: iconInit, Label: "ENV", Value: snap.VirtualType})
 	}
 	return out
 }
@@ -684,16 +706,11 @@ var emblemWords = map[string]string{
 }
 
 func resolveCardTitle(snap *snapshot.Snapshot, override string) string {
-	if t := strings.TrimSpace(override); t != "" {
-		return t
+	var osPretty string
+	if snap.OS != nil {
+		osPretty = snap.OS.Pretty
 	}
-	if snap.Model != "" {
-		return snap.Model
-	}
-	if snap.OS != nil && snap.OS.Pretty != "" {
-		return snap.OS.Pretty
-	}
-	return "Linux Machine"
+	return cmp.Or(strings.TrimSpace(override), snap.Model, osPretty, "Linux Machine")
 }
 
 func buildEmblemText(snap *snapshot.Snapshot) (word, sub string) {
@@ -707,14 +724,7 @@ func buildEmblemText(snap *snapshot.Snapshot) (word, sub string) {
 	} else {
 		word = "LINUX"
 	}
-	sub = snap.OS.Version
-	if sub == "" {
-		sub = snap.OS.Codename
-	}
-	if sub == "" {
-		sub = "rolling"
-	}
-	return word, sub
+	return word, cmp.Or(snap.OS.Version, snap.OS.Codename, "rolling")
 }
 
 func buildSubtitle(snap *snapshot.Snapshot) string {

@@ -135,106 +135,114 @@ func (s *Snapshot) Clean() {
 	if s == nil {
 		return
 	}
-	s.Collector = privacy.Clean(s.Collector)
-	s.Hostname = privacy.Clean(s.Hostname)
-	s.Model = privacy.Clean(s.Model)
-	s.Vendor = privacy.Clean(s.Vendor)
-	s.Board = privacy.Clean(s.Board)
-	s.Platform = privacy.Clean(s.Platform)
-	s.VirtualType = privacy.Clean(s.VirtualType)
-	s.Terminal = privacy.Clean(s.Terminal)
-	s.Shell = privacy.Clean(s.Shell)
-	s.Init = privacy.Clean(s.Init)
+	cleanStrings(
+		&s.Collector,
+		&s.Hostname,
+		&s.Model,
+		&s.Vendor,
+		&s.Board,
+		&s.Platform,
+		&s.VirtualType,
+		&s.Terminal,
+		&s.Shell,
+		&s.Init,
+	)
+	s.UptimeSeconds = max(0, (s.UptimeSeconds/60)*60)
+	s.OS = cleanOSInfo(s.OS)
+	s.CPUSummary = cleanCPUInfo(s.CPUSummary)
+	s.GPUs = filterClean(s.GPUs, cleanGPU)
+	s.MemorySummary = nilIfZero(s.MemorySummary)
+	s.Disk = cleanDiskInfo(s.Disk)
+	s.Displays = filterClean(s.Displays, cleanDisplay)
+	s.Desktop = cleanDesktopInfo(s.Desktop)
+	s.Packages = filterClean(s.Packages, cleanPackage)
+	s.Battery = cleanBatteryInfo(s.Battery)
+}
 
-	if s.UptimeSeconds > 0 {
-		s.UptimeSeconds = (s.UptimeSeconds / 60) * 60
-	} else {
-		s.UptimeSeconds = 0
+func cleanStrings(ptrs ...*string) {
+	for _, p := range ptrs {
+		*p = privacy.Clean(*p)
 	}
+}
 
-	if s.OS != nil {
-		s.OS.Name = privacy.Clean(s.OS.Name)
-		s.OS.Version = privacy.Clean(s.OS.Version)
-		s.OS.Codename = privacy.Clean(s.OS.Codename)
-		s.OS.ID = strings.ToLower(privacy.Clean(s.OS.ID))
-		s.OS.IDLike = strings.ToLower(privacy.Clean(s.OS.IDLike))
-		s.OS.Pretty = privacy.Clean(s.OS.Pretty)
-		s.OS.Kernel = privacy.Clean(s.OS.Kernel)
-		if *s.OS == (OSInfo{}) {
-			s.OS = nil
+func nilIfZero[T comparable](p *T) *T {
+	var zero T
+	if p == nil || *p == zero {
+		return nil
+	}
+	return p
+}
+
+func filterClean[T any](items []T, clean func(T) (T, bool)) []T {
+	if len(items) == 0 {
+		return items
+	}
+	out := make([]T, 0, len(items))
+	for _, it := range items {
+		if c, ok := clean(it); ok {
+			out = append(out, c)
 		}
 	}
+	return out
+}
 
-	if s.CPUSummary != nil {
-		s.CPUSummary.Model = privacy.Clean(s.CPUSummary.Model)
-		if *s.CPUSummary == (CPUInfo{}) {
-			s.CPUSummary = nil
-		}
+func cleanOSInfo(in *OSInfo) *OSInfo {
+	if in == nil {
+		return nil
 	}
+	cleanStrings(&in.Name, &in.Version, &in.Codename, &in.Pretty, &in.Kernel)
+	in.ID = strings.ToLower(privacy.Clean(in.ID))
+	in.IDLike = strings.ToLower(privacy.Clean(in.IDLike))
+	return nilIfZero(in)
+}
 
-	if len(s.GPUs) > 0 {
-		cleanGPUs := make([]GPUInfo, 0, len(s.GPUs))
-		for _, g := range s.GPUs {
-			g.Name = privacy.Clean(g.Name)
-			g.Vendor = privacy.Clean(g.Vendor)
-			if g.Name != "" {
-				cleanGPUs = append(cleanGPUs, g)
-			}
-		}
-		s.GPUs = cleanGPUs
+func cleanCPUInfo(in *CPUInfo) *CPUInfo {
+	if in != nil {
+		in.Model = privacy.Clean(in.Model)
 	}
+	return nilIfZero(in)
+}
 
-	if s.MemorySummary != nil && *s.MemorySummary == (MemoryInfo{}) {
-		s.MemorySummary = nil
-	}
+func cleanGPU(g GPUInfo) (GPUInfo, bool) {
+	g.Name = privacy.Clean(g.Name)
+	g.Vendor = privacy.Clean(g.Vendor)
+	return g, g.Name != ""
+}
 
-	if s.Disk != nil {
-		s.Disk.Mount = privacy.Clean(s.Disk.Mount)
-		if privacy.ValidateMount(s.Disk.Mount) != nil {
-			s.Disk.Mount = ""
-		}
-		s.Disk.FSType = privacy.Clean(s.Disk.FSType)
-		if *s.Disk == (DiskInfo{}) {
-			s.Disk = nil
-		}
+func cleanDiskInfo(in *DiskInfo) *DiskInfo {
+	if in == nil {
+		return nil
 	}
+	cleanStrings(&in.Mount, &in.FSType)
+	if privacy.ValidateMount(in.Mount) != nil {
+		in.Mount = ""
+	}
+	return nilIfZero(in)
+}
 
-	if len(s.Displays) > 0 {
-		cleanDisp := make([]DisplayInfo, 0, len(s.Displays))
-		for _, d := range s.Displays {
-			d.Resolution = privacy.Clean(d.Resolution)
-			if d.Resolution != "" {
-				cleanDisp = append(cleanDisp, d)
-			}
-		}
-		s.Displays = cleanDisp
-	}
+func cleanDisplay(d DisplayInfo) (DisplayInfo, bool) {
+	d.Resolution = privacy.Clean(d.Resolution)
+	return d, d.Resolution != ""
+}
 
-	if s.Desktop != nil {
-		s.Desktop.Name = privacy.Clean(s.Desktop.Name)
-		s.Desktop.Session = privacy.Clean(s.Desktop.Session)
-		if *s.Desktop == (DesktopInfo{}) {
-			s.Desktop = nil
-		}
+func cleanDesktopInfo(in *DesktopInfo) *DesktopInfo {
+	if in != nil {
+		cleanStrings(&in.Name, &in.Session)
 	}
+	return nilIfZero(in)
+}
 
-	if len(s.Packages) > 0 {
-		cleanPkgs := make([]PackageCount, 0, len(s.Packages))
-		for _, p := range s.Packages {
-			p.Manager = privacy.Clean(p.Manager)
-			if p.Manager != "" && p.Count > 0 {
-				cleanPkgs = append(cleanPkgs, p)
-			}
-		}
-		s.Packages = cleanPkgs
-	}
+func cleanPackage(p PackageCount) (PackageCount, bool) {
+	p.Manager = privacy.Clean(p.Manager)
+	return p, p.Manager != "" && p.Count > 0
+}
 
-	if s.Battery != nil {
-		s.Battery.Status = privacy.Clean(s.Battery.Status)
-		if s.Battery.Percent < 0 || s.Battery.Percent > 100 {
-			s.Battery = nil
-		}
+func cleanBatteryInfo(in *BatteryInfo) *BatteryInfo {
+	if in == nil || in.Percent < 0 || in.Percent > 100 {
+		return nil
 	}
+	in.Status = privacy.Clean(in.Status)
+	return in
 }
 
 // Validate enforces schema invariants and fail-closed privacy rules across all fields.
@@ -246,22 +254,48 @@ func (s *Snapshot) Validate() error {
 	if s.Schema != SchemaV1 {
 		return &InputError{Err: fmt.Errorf("unsupported schema %q (expected %q)", s.Schema, SchemaV1)}
 	}
-	if s.CollectedAt != "" {
-		if !reDateOnly.MatchString(s.CollectedAt) {
-			return &PrivacyError{Err: fmt.Errorf("collectedAt must be YYYY-MM-DD date only, got %q", s.CollectedAt)}
-		}
-		if _, err := time.Parse("2006-01-02", s.CollectedAt); err != nil {
-			return &InputError{Err: fmt.Errorf("invalid collectedAt date %q: %w", s.CollectedAt, err)}
+	if err := validateCollectedAt(s.CollectedAt); err != nil {
+		return err
+	}
+	if err := checkPrivacyPairs(s.fieldsBeforeDisk()); err != nil {
+		return err
+	}
+	if err := validateDiskInfo(s.Disk); err != nil {
+		return err
+	}
+	return checkPrivacyPairs(s.fieldsAfterDisk())
+}
+
+func checkPrivacyField(field, val string) error {
+	if err := privacy.ValidateString(field, val); err != nil {
+		return &PrivacyError{Err: err}
+	}
+	return nil
+}
+
+func checkPrivacyPairs(pairs [][2]string) error {
+	for _, p := range pairs {
+		if err := checkPrivacyField(p[0], p[1]); err != nil {
+			return err
 		}
 	}
+	return nil
+}
 
-	check := func(field, val string) error {
-		if err := privacy.ValidateString(field, val); err != nil {
-			return &PrivacyError{Err: err}
-		}
+func validateCollectedAt(ts string) error {
+	if ts == "" {
 		return nil
 	}
+	if !reDateOnly.MatchString(ts) {
+		return &PrivacyError{Err: fmt.Errorf("collectedAt must be YYYY-MM-DD date only, got %q", ts)}
+	}
+	if _, err := time.Parse("2006-01-02", ts); err != nil {
+		return &InputError{Err: fmt.Errorf("invalid collectedAt date %q: %w", ts, err)}
+	}
+	return nil
+}
 
+func (s *Snapshot) fieldsBeforeDisk() [][2]string {
 	pairs := [][2]string{
 		{"collector", s.Collector},
 		{"hostname", s.Hostname},
@@ -274,71 +308,57 @@ func (s *Snapshot) Validate() error {
 		{"shell", s.Shell},
 		{"init", s.Init},
 	}
-	for _, p := range pairs {
-		if err := check(p[0], p[1]); err != nil {
-			return err
-		}
-	}
 	if s.OS != nil {
-		for _, p := range [][2]string{
-			{"os.name", s.OS.Name},
-			{"os.version", s.OS.Version},
-			{"os.codename", s.OS.Codename},
-			{"os.id", s.OS.ID},
-			{"os.idLike", s.OS.IDLike},
-			{"os.pretty", s.OS.Pretty},
-			{"os.kernel", s.OS.Kernel},
-		} {
-			if err := check(p[0], p[1]); err != nil {
-				return err
-			}
-		}
+		pairs = append(pairs,
+			[2]string{"os.name", s.OS.Name},
+			[2]string{"os.version", s.OS.Version},
+			[2]string{"os.codename", s.OS.Codename},
+			[2]string{"os.id", s.OS.ID},
+			[2]string{"os.idLike", s.OS.IDLike},
+			[2]string{"os.pretty", s.OS.Pretty},
+			[2]string{"os.kernel", s.OS.Kernel},
+		)
 	}
 	if s.CPUSummary != nil {
-		if err := check("cpuSummary.model", s.CPUSummary.Model); err != nil {
-			return err
-		}
+		pairs = append(pairs, [2]string{"cpuSummary.model", s.CPUSummary.Model})
 	}
 	for i, g := range s.GPUs {
-		if err := check(fmt.Sprintf("gpus[%d].name", i), g.Name); err != nil {
-			return err
-		}
-		if err := check(fmt.Sprintf("gpus[%d].vendor", i), g.Vendor); err != nil {
-			return err
-		}
+		pairs = append(pairs,
+			[2]string{fmt.Sprintf("gpus[%d].name", i), g.Name},
+			[2]string{fmt.Sprintf("gpus[%d].vendor", i), g.Vendor},
+		)
 	}
-	if s.Disk != nil {
-		if err := privacy.ValidateMount(s.Disk.Mount); err != nil {
-			return &PrivacyError{Err: err}
-		}
-		if err := check("disk.fsType", s.Disk.FSType); err != nil {
-			return err
-		}
+	return pairs
+}
+
+func validateDiskInfo(d *DiskInfo) error {
+	if d == nil {
+		return nil
 	}
+	if err := privacy.ValidateMount(d.Mount); err != nil {
+		return &PrivacyError{Err: err}
+	}
+	return checkPrivacyField("disk.fsType", d.FSType)
+}
+
+func (s *Snapshot) fieldsAfterDisk() [][2]string {
+	var pairs [][2]string
 	for i, d := range s.Displays {
-		if err := check(fmt.Sprintf("displays[%d].resolution", i), d.Resolution); err != nil {
-			return err
-		}
+		pairs = append(pairs, [2]string{fmt.Sprintf("displays[%d].resolution", i), d.Resolution})
 	}
 	if s.Desktop != nil {
-		if err := check("desktop.name", s.Desktop.Name); err != nil {
-			return err
-		}
-		if err := check("desktop.session", s.Desktop.Session); err != nil {
-			return err
-		}
+		pairs = append(pairs,
+			[2]string{"desktop.name", s.Desktop.Name},
+			[2]string{"desktop.session", s.Desktop.Session},
+		)
 	}
 	for i, p := range s.Packages {
-		if err := check(fmt.Sprintf("packages[%d].manager", i), p.Manager); err != nil {
-			return err
-		}
+		pairs = append(pairs, [2]string{fmt.Sprintf("packages[%d].manager", i), p.Manager})
 	}
 	if s.Battery != nil {
-		if err := check("battery.status", s.Battery.Status); err != nil {
-			return err
-		}
+		pairs = append(pairs, [2]string{"battery.status", s.Battery.Status})
 	}
-	return nil
+	return pairs
 }
 
 // MarshalJSONIndent serializes a validated snapshot as deterministic indented JSON.
