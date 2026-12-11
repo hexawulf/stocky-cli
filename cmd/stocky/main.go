@@ -71,91 +71,106 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runCard(args, stdin, stdout, stderr)
 }
 
-func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	totalStart := time.Now()
-	fs := flag.NewFlagSet("stocky card", flag.ContinueOnError)
+type cardOptions struct {
+	output       string
+	size         string
+	theme        string
+	accent       string
+	title        string
+	footer       string
+	logoPath     string
+	hideList     string
+	onlyList     string
+	fromJSON     string
+	rootDir      string
+	server       string
+	timeout      time.Duration
+	showHostname bool
+	noProbes     bool
+	yes          bool
+	copyURL      bool
+	quiet        bool
+	verbose      bool
+}
+
+func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { printUsage(stderr) }
+	return fs
+}
 
-	var (
-		output       string
-		sizeStr      string
-		scale        int
-		theme        string
-		listThemes   bool
-		accent       string
-		title        string
-		footer       string
-		logoPath     string
-		hideList     string
-		onlyList     string
-		showHostname bool
-		jsonOut      bool
-		fromJSON     string
-		textOut      bool
-		noProbes     bool
-		timeout      time.Duration
-		force        bool
-		quiet        bool
-		verbose      bool
-		showVer      bool
-		rootDir      string
-		shareMode    bool
-		yes          bool
-		copyURL      bool
-		shareServer  string
-	)
+func stringAliasVar(fs *flag.FlagSet, p *string, short, long, def string) {
+	fs.StringVar(p, short, def, "")
+	fs.StringVar(p, long, def, "")
+}
 
-	for _, f := range []struct {
-		p    *string
-		n, d string
-	}{
-		{&output, "o", ""}, {&output, "output", ""},
-		{&sizeStr, "s", "og"}, {&sizeStr, "size", "og"},
-		{&theme, "t", "midnight"}, {&theme, "theme", "midnight"},
-		{&accent, "accent", "auto"},
-		{&title, "title", ""},
-		{&footer, "footer", ""},
-		{&logoPath, "logo", ""},
-		{&hideList, "hide", ""},
-		{&onlyList, "only", ""},
-		{&fromJSON, "from-json", ""},
-		{&rootDir, "root", ""},
-		{&shareServer, "server", defaultShareServer()},
-	} {
-		fs.StringVar(f.p, f.n, f.d, "")
-	}
-	for _, f := range []struct {
-		p *bool
-		n string
-	}{
-		{&listThemes, "list-themes"},
-		{&showHostname, "show-hostname"},
-		{&jsonOut, "json"},
-		{&textOut, "text"},
-		{&noProbes, "no-probes"},
-		{&force, "f"}, {&force, "force"},
-		{&quiet, "q"}, {&quiet, "quiet"},
-		{&verbose, "v"}, {&verbose, "verbose"},
-		{&showVer, "version"},
-		{&shareMode, "share"},
-		{&yes, "yes"},
-		{&copyURL, "copy"},
-	} {
-		fs.BoolVar(f.p, f.n, false, "")
-	}
-	fs.IntVar(&scale, "scale", 2, "")
-	fs.DurationVar(&timeout, "timeout", collect.DefaultTimeout, "")
+func boolAliasVar(fs *flag.FlagSet, p *bool, short, long string) {
+	fs.BoolVar(p, short, false, "")
+	fs.BoolVar(p, long, false, "")
+}
 
+func registerCardFlags(fs *flag.FlagSet, o *cardOptions) {
+	stringAliasVar(fs, &o.output, "o", "output", "")
+	stringAliasVar(fs, &o.size, "s", "size", "og")
+	stringAliasVar(fs, &o.theme, "t", "theme", "midnight")
+	fs.StringVar(&o.accent, "accent", "auto", "")
+	fs.StringVar(&o.title, "title", "", "")
+	fs.StringVar(&o.footer, "footer", "", "")
+	fs.StringVar(&o.logoPath, "logo", "", "")
+	fs.StringVar(&o.hideList, "hide", "", "")
+	fs.StringVar(&o.onlyList, "only", "", "")
+	fs.StringVar(&o.fromJSON, "from-json", "", "")
+	fs.StringVar(&o.rootDir, "root", "", "")
+	fs.StringVar(&o.server, "server", defaultShareServer(), "")
+	boolAliasVar(fs, &o.quiet, "q", "quiet")
+	boolAliasVar(fs, &o.verbose, "v", "verbose")
+	fs.BoolVar(&o.showHostname, "show-hostname", false, "")
+	fs.BoolVar(&o.noProbes, "no-probes", false, "")
+	fs.BoolVar(&o.yes, "yes", false, "")
+	fs.BoolVar(&o.copyURL, "copy", false, "")
+	fs.DurationVar(&o.timeout, "timeout", collect.DefaultTimeout, "")
+}
+
+func parseFlagSet(fs *flag.FlagSet, args []string, stderr io.Writer) (int, bool) {
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return exitOK
+			return exitOK, false
 		}
-		return exitUsage
+		return exitUsage, false
 	}
 	if fs.NArg() > 0 {
 		fmt.Fprintf(stderr, "unexpected argument %q\n", fs.Arg(0))
-		return exitUsage
+		return exitUsage, false
+	}
+	return exitOK, true
+}
+
+func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	totalStart := time.Now()
+	fs := newFlagSet("stocky card", stderr)
+
+	var (
+		o          cardOptions
+		scale      int
+		listThemes bool
+		jsonOut    bool
+		textOut    bool
+		force      bool
+		showVer    bool
+		shareMode  bool
+	)
+	registerCardFlags(fs, &o)
+	fs.BoolVar(&listThemes, "list-themes", false, "")
+	fs.BoolVar(&jsonOut, "json", false, "")
+	fs.BoolVar(&textOut, "text", false, "")
+	boolAliasVar(fs, &force, "f", "force")
+	fs.BoolVar(&showVer, "version", false, "")
+	fs.BoolVar(&shareMode, "share", false, "")
+	fs.IntVar(&scale, "scale", 2, "")
+
+	if code, ok := parseFlagSet(fs, args, stderr); !ok {
+		return code
 	}
 	if showVer {
 		fmt.Fprintf(stdout, "stocky %s\n", version)
@@ -169,7 +184,7 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	// Validate flag values early so usage errors always exit 2.
-	w, h, err := render.ParseSize(sizeStr)
+	w, h, err := render.ParseSize(o.size)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitUsage
@@ -182,34 +197,27 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "--text and --json both write to stdout; use one of them")
 		return exitUsage
 	}
-	if textOut && output == "-" {
+	if textOut && o.output == "-" {
 		fmt.Fprintln(stderr, "--text cannot be combined with -o - (both write to stdout)")
 		return exitUsage
 	}
-	if code := validateCommonCardFlags(theme, accent, title, footer, timeout, false, stderr); code != exitOK {
+	if code := validateCommonCardFlags(o.theme, o.accent, o.title, o.footer, o.timeout, false, stderr); code != exitOK {
 		return code
 	}
 
-	var sOpts shareOpts
 	if shareMode {
-		sOpts = shareOpts{
-			theme: theme, size: sizeStr, accent: accent, title: title, footer: footer,
-			hideList: hideList, onlyList: onlyList, fromJSON: fromJSON, rootDir: rootDir,
-			noProbes: noProbes, timeout: timeout, yes: yes, copyURL: copyURL, server: shareServer,
-			quiet: quiet, verbose: verbose, showHostname: showHostname, logoPath: logoPath, output: output,
-		}
 		if scale != 2 {
 			fmt.Fprintln(stderr, "--scale must be 2 when using --share")
 			return exitUsage
 		}
-		if code := validateShareFlags(&sOpts, stderr); code != exitOK {
+		if code := validateShareFlags(&o, stderr); code != exitOK {
 			return code
 		}
 	}
 
 	var logo image.Image
-	if logoPath != "" {
-		logo, err = render.LoadLogo(logoPath)
+	if o.logoPath != "" {
+		logo, err = render.LoadLogo(o.logoPath)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return exitInput
@@ -217,27 +225,27 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	// Step 1: Collect or load snapshot.
-	snap, code := loadOrCollectSnapshot(fromJSON, rootDir, noProbes, showHostname, timeout, verbose, stdin, stderr)
+	snap, code := loadOrCollectSnapshot(&o, o.showHostname, stdin, stderr)
 	if code != exitOK {
 		return code
 	}
 
-	if shareMode && output == "" {
-		return executeShareUpload(snap, &sOpts, stdin, stdout, stderr)
+	if shareMode && o.output == "" {
+		return executeShareUpload(snap, &o, stdin, stdout, stderr)
 	}
 
 	renderOpts := render.Options{
 		Width:   w,
 		Height:  h,
 		Scale:   scale,
-		Theme:   theme,
-		Accent:  accent,
-		Title:   title,
-		Footer:  footer,
+		Theme:   o.theme,
+		Accent:  o.accent,
+		Title:   o.title,
+		Footer:  o.footer,
 		Version: version,
 		Logo:    logo,
-		Hide:    parseCSVSet(hideList),
-		Only:    parseCSVSet(onlyList),
+		Hide:    parseCSVSet(o.hideList),
+		Only:    parseCSVSet(o.onlyList),
 	}
 
 	// --json mode: print JSON to stdout; only render if -o was also explicitly given.
@@ -249,19 +257,19 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		_, _ = stdout.Write(rawJSON)
 		_, _ = stdout.Write([]byte("\n"))
-		if output == "" {
+		if o.output == "" {
 			return exitOK
 		}
 	}
 
 	// --text without -o: fastfetch-like terminal summary only, no PNG.
-	if textOut && output == "" {
+	if textOut && o.output == "" {
 		fmt.Fprint(stdout, render.FormatText(snap, renderOpts, colorize))
 		return exitOK
 	}
 
 	// Resolve default output path if omitted.
-	outPath := output
+	outPath := o.output
 	if outPath == "" {
 		outPath = defaultOutputPath(snap)
 	}
@@ -294,7 +302,7 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	encDur := time.Since(encStart)
 
-	if verbose {
+	if o.verbose {
 		for _, s := range lay.DrawnStrings {
 			fmt.Fprintf(stderr, "drawn: %s\n", s)
 		}
@@ -319,19 +327,19 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitCodeFor(err, exitRuntime)
 	}
 	if shareMode {
-		if !quiet {
+		if !o.quiet {
 			fmt.Fprintf(stdout, "Wrote %s (%dx%d, %d bytes)\n\n", outPath, img.Bounds().Dx(), img.Bounds().Dy(), len(pngBytes))
 		}
-		return executeShareUpload(snap, &sOpts, stdin, stdout, stderr)
+		return executeShareUpload(snap, &o, stdin, stdout, stderr)
 	}
 
 	// After a PNG file is written, print the same specs to the terminal
 	// (fastfetch-style). -q turns this off unless --text asked for it
 	// explicitly; --json keeps stdout pure JSON.
-	if textOut || (!quiet && !jsonOut) {
+	if textOut || (!o.quiet && !jsonOut) {
 		fmt.Fprint(stdout, render.FormatText(snap, renderOpts, colorize))
 	}
-	if !quiet {
+	if !o.quiet {
 		wrote := stdout
 		if jsonOut {
 			wrote = stderr
@@ -340,21 +348,21 @@ func runCard(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(wrote, "Wrote %s (%dx%d, %d bytes)\n", outPath, img.Bounds().Dx(), img.Bounds().Dy(), len(pngBytes))
 	}
-	if !quiet && !jsonOut && !textOut && isTerminal(stderr) {
+	if !o.quiet && !jsonOut && !textOut && isTerminal(stderr) {
 		fmt.Fprintln(stderr, shareHintLine)
 	}
 	return exitOK
 }
 
-func loadOrCollectSnapshot(fromJSON, rootDir string, noProbes, showHostname bool, timeout time.Duration, verbose bool, stdin io.Reader, stderr io.Writer) (*snapshot.Snapshot, int) {
+func loadOrCollectSnapshot(o *cardOptions, showHostname bool, stdin io.Reader, stderr io.Writer) (*snapshot.Snapshot, int) {
 	collectStart := time.Now()
 	var (
 		snap    *snapshot.Snapshot
 		timings []collect.Timing
 		err     error
 	)
-	if fromJSON != "" {
-		raw, rerr := readSnapshotInput(fromJSON, stdin)
+	if o.fromJSON != "" {
+		raw, rerr := readSnapshotInput(o.fromJSON, stdin)
 		if rerr != nil {
 			fmt.Fprintln(stderr, rerr)
 			return nil, exitCodeFor(rerr, exitInput)
@@ -365,15 +373,15 @@ func loadOrCollectSnapshot(fromJSON, rootDir string, noProbes, showHostname bool
 			return nil, exitCodeFor(err, exitInput)
 		}
 	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		ctx, cancel := context.WithTimeout(context.Background(), o.timeout)
 		defer cancel()
 		cOpts := collect.Options{
 			Version:      version,
-			NoProbes:     noProbes,
+			NoProbes:     o.noProbes,
 			ShowHostname: showHostname,
 		}
-		if rootDir != "" {
-			cOpts.RootFS = os.DirFS(rootDir)
+		if o.rootDir != "" {
+			cOpts.RootFS = os.DirFS(o.rootDir)
 		}
 		snap, timings, err = collect.Collect(ctx, cOpts)
 		if err != nil {
@@ -381,7 +389,7 @@ func loadOrCollectSnapshot(fromJSON, rootDir string, noProbes, showHostname bool
 			return nil, exitCodeFor(err, exitRuntime)
 		}
 	}
-	if verbose {
+	if o.verbose {
 		for _, t := range timings {
 			fmt.Fprintf(stderr, "collector %-14s %6.2fms found=%v\n", t.Name, float64(t.Duration.Microseconds())/1000.0, t.Found)
 		}
