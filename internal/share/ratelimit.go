@@ -54,11 +54,7 @@ func (b *tokenBucket) take(now time.Time) (bool, time.Duration) {
 		return true, 0
 	}
 	need := 1.0 - b.tokens
-	wait := time.Duration(math.Ceil(need/b.rate)) * time.Second
-	if wait < time.Second {
-		wait = time.Second
-	}
-	return false, wait
+	return false, max(time.Duration(math.Ceil(need/b.rate))*time.Second, time.Second)
 }
 
 // Limiter enforces in-memory per-IP and global token-bucket rate limits.
