@@ -555,7 +555,7 @@ func drawIcon(dst *image.RGBA, kind string, x, y, size float64, col color.RGBA) 
 		strokeRoundedRect(dst, x+2*s, y+2*s, 10*s, 10*s, 1.5*s, sw, col)
 		fillLine(dst, x+2*s, y+6.2*s, x+12*s, y+6.2*s, sw, col)
 		fillLine(dst, x+7*s, y+2*s, x+7*s, y+6.2*s, sw, col)
-	case "init", "board":
+	case iconInit, "board":
 		strokeRoundedRect(dst, x+2*s, y+2*s, 10*s, 10*s, 2*s, sw, col)
 		fillRoundedRect(dst, x+4.5*s, y+4.5*s, 5*s, 5*s, 2.5*s, col)
 	case "load":
