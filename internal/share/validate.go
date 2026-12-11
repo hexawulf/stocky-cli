@@ -131,8 +131,6 @@ func DecodeAndValidate(body []byte, version string) (*DecodedRequest, *APIError)
 		Snapshot:   snap,
 		Options:    opts,
 		RenderOpts: renderOpts,
-		Width:      renderOpts.Width,
-		Height:     renderOpts.Height,
 	}, nil
 }
 
