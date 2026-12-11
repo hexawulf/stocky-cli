@@ -25,6 +25,25 @@ import (
 // Stamped from cmd/stocky/main.go via Makefile -ldflags "-X main.version=...".
 var version = "1.3.0"
 
+// Process exit codes.
+const (
+	exitOK      = 0
+	exitRuntime = 1
+	exitUsage   = 2
+)
+
+// fail prints msg to stderr and returns the exit code.
+func fail(stderr io.Writer, code int, msg any) int {
+	fmt.Fprintln(stderr, msg)
+	return code
+}
+
+// failf prints a formatted message to stderr and returns the exit code.
+func failf(stderr io.Writer, code int, format string, args ...any) int {
+	fmt.Fprintf(stderr, format, args...)
+	return code
+}
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -32,22 +51,21 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		printUsage(stderr)
-		return 2
+		return exitUsage
 	}
 	switch args[0] {
 	case "version", "--version":
 		fmt.Fprintf(stdout, "stocky-share %s\n", version)
-		return 0
+		return exitOK
 	case "help", "-h", "--help":
 		printUsage(stdout)
-		return 0
+		return exitOK
 	case "serve":
 		return runServe(args[1:], stdout, stderr)
 	case "admin":
 		return runAdmin(args[1:], stdout, stderr)
 	default:
-		fmt.Fprintf(stderr, "unknown command %q (run 'stocky-share help' for usage)\n", args[0])
-		return 2
+		return failf(stderr, exitUsage, "unknown command %q (run 'stocky-share help' for usage)\n", args[0])
 	}
 }
 
@@ -70,24 +88,21 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return 0
+			return exitOK
 		}
-		return 2
+		return exitUsage
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(stderr, "unexpected argument %q\n", fs.Arg(0))
-		return 2
+		return failf(stderr, exitUsage, "unexpected argument %q\n", fs.Arg(0))
 	}
 
 	minFree, err := parseByteSize(minFreeStr)
 	if err != nil {
-		fmt.Fprintf(stderr, "invalid --min-free %q: %v\n", minFreeStr, err)
-		return 2
+		return failf(stderr, exitUsage, "invalid --min-free %q: %v\n", minFreeStr, err)
 	}
 	maxStore, err := parseByteSize(maxStoreStr)
 	if err != nil {
-		fmt.Fprintf(stderr, "invalid --max-store %q: %v\n", maxStoreStr, err)
-		return 2
+		return failf(stderr, exitUsage, "invalid --max-store %q: %v\n", maxStoreStr, err)
 	}
 
 	st, code := openShareStore(share.StoreConfig{
@@ -101,8 +116,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
-		fmt.Fprintf(stderr, "listen %s: %v\n", listen, err)
-		return 1
+		return failf(stderr, exitRuntime, "listen %s: %v\n", listen, err)
 	}
 
 	// In --dev-static mode (or --public-url auto), default publicURL to the bound
@@ -150,18 +164,16 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	select {
 	case err := <-errCh:
 		if err != nil {
-			fmt.Fprintf(stderr, "serve error: %v\n", err)
-			return 1
+			return failf(stderr, exitRuntime, "serve error: %v\n", err)
 		}
-		return 0
+		return exitOK
 	case <-ctx.Done():
 		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := httpSrv.Shutdown(shutCtx); err != nil {
-			fmt.Fprintf(stderr, "shutdown error: %v\n", err)
-			return 1
+			return failf(stderr, exitRuntime, "shutdown error: %v\n", err)
 		}
-		return 0
+		return exitOK
 	}
 }
 
@@ -174,14 +186,13 @@ func runAdmin(args []string, stdout, stderr io.Writer) int {
 	// Allow --data-dir either before or after the admin action (ls|rm|stats).
 	sub, rest, err := extractAdminSubcommand(args)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 2
+		return fail(stderr, exitUsage, err)
 	}
 	if err := fs.Parse(rest); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return 0
+			return exitOK
 		}
-		return 2
+		return exitUsage
 	}
 
 	st, code := openShareStore(share.StoreConfig{DataDir: dataDir}, stderr)
@@ -193,45 +204,39 @@ func runAdmin(args []string, stdout, stderr io.Writer) int {
 	case "ls":
 		items, err := st.List()
 		if err != nil {
-			fmt.Fprintf(stderr, "list cards: %v\n", err)
-			return 1
+			return failf(stderr, exitRuntime, "list cards: %v\n", err)
 		}
 		if len(items) == 0 {
 			fmt.Fprintln(stdout, "no cards stored")
-			return 0
+			return exitOK
 		}
 		for _, m := range items {
 			fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%dB\n", m.ID, m.CreatedAt, m.Theme, m.Size, m.Bytes)
 		}
-		return 0
+		return exitOK
 	case "rm":
 		if fs.NArg() != 1 {
-			fmt.Fprintln(stderr, "usage: stocky-share admin rm [--data-dir DIR] <id>")
-			return 2
+			return fail(stderr, exitUsage, "usage: stocky-share admin rm [--data-dir DIR] <id>")
 		}
 		id := fs.Arg(0)
 		removed, err := st.AdminRemove(id)
 		if err != nil {
-			fmt.Fprintf(stderr, "remove %q: %v\n", id, err)
-			return 2
+			return failf(stderr, exitUsage, "remove %q: %v\n", id, err)
 		}
 		if !removed {
-			fmt.Fprintf(stderr, "card %s not found\n", id)
-			return 1
+			return failf(stderr, exitRuntime, "card %s not found\n", id)
 		}
 		fmt.Fprintf(stdout, "removed %s\n", id)
-		return 0
+		return exitOK
 	case "stats":
 		stats, err := st.Stats()
 		if err != nil {
-			fmt.Fprintf(stderr, "stats: %v\n", err)
-			return 1
+			return failf(stderr, exitRuntime, "stats: %v\n", err)
 		}
 		fmt.Fprintf(stdout, "cards: %d\nbytes: %d\nfree:  %d\n", stats.Cards, stats.TotalBytes, stats.FreeBytes)
-		return 0
+		return exitOK
 	default:
-		fmt.Fprintf(stderr, "unknown admin subcommand %q (valid: ls, rm, stats)\n", sub)
-		return 2
+		return failf(stderr, exitUsage, "unknown admin subcommand %q (valid: ls, rm, stats)\n", sub)
 	}
 }
 
@@ -266,9 +271,9 @@ func openShareStore(cfg share.StoreConfig, stderr io.Writer) (*share.Store, int)
 	st, err := share.OpenStore(cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "open store: %v\n", err)
-		return nil, 1
+		return nil, exitRuntime
 	}
-	return st, 0
+	return st, exitOK
 }
 
 func envOr(key, fallback string) string {
