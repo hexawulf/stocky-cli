@@ -85,11 +85,16 @@ func FromDiscovery(d *Discovery, showHostname bool) (*Snapshot, error) {
 		return nil, &InputError{Err: fmt.Errorf("nil discovery snapshot")}
 	}
 	snap := &Snapshot{
-		Schema:      SchemaV1,
-		Collector:   privacy.Clean(d.Collector),
-		CollectedAt: extractDateOnly(d.CollectedAt),
-		Model:       privacy.Clean(d.Host.Model),
-		Platform:    normalizePlatform(d.Host.Platform),
+		Schema:        SchemaV1,
+		Collector:     privacy.Clean(d.Collector),
+		CollectedAt:   extractDateOnly(d.CollectedAt),
+		Model:         privacy.Clean(d.Host.Model),
+		Platform:      normalizePlatform(d.Host.Platform),
+		VirtualType:   mapDiscoveryVirt(d.Host.VirtualType, d.Host.Virtual),
+		OS:            mapDiscoveryOS(d.Host.OS),
+		CPUSummary:    mapDiscoveryCPU(d.Host.CPUSummary),
+		MemorySummary: mapDiscoveryMemory(d.Host.MemorySummary),
+		Disk:          mapDiscoveryStorage(d.Host.StorageSummary),
 	}
 	if showHostname {
 		snap.Hostname = privacy.Clean(d.Host.Hostname)
@@ -97,118 +102,7 @@ func FromDiscovery(d *Discovery, showHostname bool) (*Snapshot, error) {
 	if d.Host.UptimeSeconds > 0 {
 		snap.UptimeSeconds = (d.Host.UptimeSeconds / 60) * 60
 	}
-
-	// Virtualization: drop "bare-metal", "nas", "unknown"; map known types.
-	vt := strings.ToLower(strings.TrimSpace(d.Host.VirtualType))
-	switch vt {
-	case "", "bare-metal", "nas", "unknown":
-		if d.Host.Virtual {
-			snap.VirtualType = "vm"
-		}
-	case "wsl":
-		snap.VirtualType = "wsl2"
-	default:
-		snap.VirtualType = vt
-	}
-
-	// OS mapping.
-	if d.Host.OS != nil {
-		osInfo := &OSInfo{
-			Name:    privacy.Clean(d.Host.OS.Name),
-			Version: privacy.Clean(d.Host.OS.Version),
-			Kernel:  privacy.Clean(d.Host.OS.Kernel),
-		}
-		osInfo.ID = inferOSID(osInfo.Name)
-		osInfo.Pretty = strings.TrimSpace(osInfo.Name + " " + osInfo.Version)
-		if *osInfo != (OSInfo{}) {
-			snap.OS = osInfo
-		}
-	}
-
-	// CPU mapping (host.cpuSummary, fallback to items[kind=cpu]).
-	if d.Host.CPUSummary != nil {
-		c := *d.Host.CPUSummary
-		c.Model = privacy.Clean(c.Model)
-		if c != (CPUInfo{}) {
-			snap.CPUSummary = &c
-		}
-	}
-
-	// Memory mapping (total + swap/zram).
-	if d.Host.MemorySummary != nil {
-		m := &MemoryInfo{
-			TotalBytes:     d.Host.MemorySummary.TotalBytes,
-			SwapTotalBytes: d.Host.MemorySummary.SwapBytes + d.Host.MemorySummary.ZramBytes,
-		}
-		if *m != (MemoryInfo{}) {
-			snap.MemorySummary = m
-		}
-	}
-
-	// Storage mapping (storageSummary, fallback to sum of drive items).
-	if d.Host.StorageSummary != nil && d.Host.StorageSummary.TotalBytes > 0 {
-		snap.Disk = &DiskInfo{
-			TotalBytes: d.Host.StorageSummary.TotalBytes,
-			DriveCount: d.Host.StorageSummary.DriveCount,
-		}
-	}
-
-	// Selective item extraction: only system/board/cpu/gpu/drive totals.
-	// NIC, USB, HAT, raw maps, and all serials are ignored completely.
-	var driveBytes uint64
-	var driveCount int
-	var memSum uint64
-	for _, it := range d.Items {
-		switch strings.ToLower(it.Kind) {
-		case "system":
-			if snap.Vendor == "" {
-				snap.Vendor = privacy.Clean(it.Vendor)
-			}
-			if snap.Model == "" {
-				snap.Model = privacy.Clean(it.Model)
-			}
-			if it.MemoryBytes > 0 && memSum == 0 {
-				memSum = it.MemoryBytes
-			}
-		case "board":
-			if snap.Vendor == "" {
-				snap.Vendor = privacy.Clean(it.Vendor)
-			}
-			if snap.Board == "" {
-				snap.Board = privacy.Clean(it.Model)
-			}
-		case "cpu":
-			if snap.CPUSummary == nil {
-				if m := privacy.Clean(it.Model); m != "" {
-					snap.CPUSummary = &CPUInfo{Model: m}
-				}
-			}
-		case "memory":
-			memSum += it.SizeBytes
-		case "gpu":
-			name := privacy.Clean(it.Model)
-			vendor := privacy.Clean(it.Vendor)
-			if name != "" {
-				snap.GPUs = append(snap.GPUs, GPUInfo{
-					Name:      name,
-					Vendor:    vendor,
-					VRAMBytes: it.VRAMBytes,
-				})
-			}
-		case "drive":
-			if it.SizeBytes > 0 {
-				driveBytes += it.SizeBytes
-				driveCount++
-			}
-		}
-	}
-
-	if snap.MemorySummary == nil && memSum > 0 {
-		snap.MemorySummary = &MemoryInfo{TotalBytes: memSum}
-	}
-	if snap.Disk == nil && driveBytes > 0 {
-		snap.Disk = &DiskInfo{TotalBytes: driveBytes, DriveCount: driveCount}
-	}
+	applyDiscoveryItems(snap, d.Items)
 
 	// Clean everything through the privacy choke point and fail-closed validate.
 	snap.Clean()
@@ -216,6 +110,136 @@ func FromDiscovery(d *Discovery, showHostname bool) (*Snapshot, error) {
 		return nil, err
 	}
 	return snap, nil
+}
+
+func mapDiscoveryVirt(virtualType string, virtual bool) string {
+	switch vt := strings.ToLower(strings.TrimSpace(virtualType)); vt {
+	case "", "bare-metal", "nas", "unknown":
+		if virtual {
+			return "vm"
+		}
+		return ""
+	case "wsl":
+		return "wsl2"
+	default:
+		return vt
+	}
+}
+
+func mapDiscoveryOS(in *DiscoveryOS) *OSInfo {
+	if in == nil {
+		return nil
+	}
+	osInfo := &OSInfo{
+		Name:    privacy.Clean(in.Name),
+		Version: privacy.Clean(in.Version),
+		Kernel:  privacy.Clean(in.Kernel),
+	}
+	osInfo.ID = inferOSID(osInfo.Name)
+	osInfo.Pretty = strings.TrimSpace(osInfo.Name + " " + osInfo.Version)
+	if *osInfo == (OSInfo{}) {
+		return nil
+	}
+	return osInfo
+}
+
+func mapDiscoveryCPU(in *CPUInfo) *CPUInfo {
+	if in == nil {
+		return nil
+	}
+	c := *in
+	c.Model = privacy.Clean(c.Model)
+	if c == (CPUInfo{}) {
+		return nil
+	}
+	return &c
+}
+
+func mapDiscoveryMemory(in *DiscoveryMemorySummary) *MemoryInfo {
+	if in == nil {
+		return nil
+	}
+	m := &MemoryInfo{
+		TotalBytes:     in.TotalBytes,
+		SwapTotalBytes: in.SwapBytes + in.ZramBytes,
+	}
+	if *m == (MemoryInfo{}) {
+		return nil
+	}
+	return m
+}
+
+func mapDiscoveryStorage(in *DiscoveryStorageSummary) *DiskInfo {
+	if in == nil || in.TotalBytes == 0 {
+		return nil
+	}
+	return &DiskInfo{
+		TotalBytes: in.TotalBytes,
+		DriveCount: in.DriveCount,
+	}
+}
+
+type discoveryAcc struct {
+	driveBytes uint64
+	driveCount int
+	memSum     uint64
+}
+
+func setCleanIfEmpty(dst *string, raw string) {
+	if *dst == "" {
+		*dst = privacy.Clean(raw)
+	}
+}
+
+func (a *discoveryAcc) apply(snap *Snapshot, it DiscoveryItem) {
+	switch strings.ToLower(it.Kind) {
+	case "system":
+		setCleanIfEmpty(&snap.Vendor, it.Vendor)
+		setCleanIfEmpty(&snap.Model, it.Model)
+		if it.MemoryBytes > 0 && a.memSum == 0 {
+			a.memSum = it.MemoryBytes
+		}
+	case "board":
+		setCleanIfEmpty(&snap.Vendor, it.Vendor)
+		setCleanIfEmpty(&snap.Board, it.Model)
+	case "cpu":
+		if snap.CPUSummary == nil {
+			if m := privacy.Clean(it.Model); m != "" {
+				snap.CPUSummary = &CPUInfo{Model: m}
+			}
+		}
+	case "memory":
+		a.memSum += it.SizeBytes
+	case "gpu":
+		if name := privacy.Clean(it.Model); name != "" {
+			snap.GPUs = append(snap.GPUs, GPUInfo{
+				Name:      name,
+				Vendor:    privacy.Clean(it.Vendor),
+				VRAMBytes: it.VRAMBytes,
+			})
+		}
+	case "drive":
+		if it.SizeBytes > 0 {
+			a.driveBytes += it.SizeBytes
+			a.driveCount++
+		}
+	}
+}
+
+func applyDiscoveryItems(snap *Snapshot, items []DiscoveryItem) {
+	var acc discoveryAcc
+	for _, it := range items {
+		acc.apply(snap, it)
+	}
+	if snap.MemorySummary == nil && acc.memSum > 0 {
+		snap.MemorySummary = &MemoryInfo{TotalBytes: acc.memSum}
+	}
+	if snap.Disk == nil && acc.driveBytes > 0 {
+		snap.Disk = &DiskInfo{
+			TotalBytes: acc.driveBytes,
+			DriveCount: acc.driveCount,
+		}
+	}
 }
 
 func extractDateOnly(ts string) string {
@@ -243,48 +267,42 @@ func normalizePlatform(p string) string {
 	}
 }
 
+var osIDMatchers = []struct {
+	substr string
+	id     string
+}{
+	{"ubuntu", "ubuntu"},
+	{"raspberry pi", "raspbian"},
+	{"raspbian", "raspbian"},
+	{"debian", "debian"},
+	{"synology", "dsm"},
+	{"dsm", "dsm"},
+	{"arch", "arch"},
+	{"fedora", "fedora"},
+	{"opensuse", "opensuse"},
+	{"suse", "opensuse"},
+	{"mint", "linuxmint"},
+	{"manjaro", "manjaro"},
+	{"nixos", "nixos"},
+	{"alpine", "alpine"},
+	{"gentoo", "gentoo"},
+	{"pop!_os", "pop"},
+	{"pop os", "pop"},
+	{"elementary", "elementary"},
+	{"kali", "kali"},
+	{"cachyos", "cachyos"},
+	{"omarchy", "omarchy"},
+	{"macos", "macos"},
+	{"darwin", "macos"},
+	{"windows", "windows"},
+}
+
 func inferOSID(name string) string {
 	low := strings.ToLower(name)
-	switch {
-	case strings.Contains(low, "ubuntu"):
-		return "ubuntu"
-	case strings.Contains(low, "raspberry pi"), strings.Contains(low, "raspbian"):
-		return "raspbian"
-	case strings.Contains(low, "debian"):
-		return "debian"
-	case strings.Contains(low, "synology"), strings.Contains(low, "dsm"):
-		return "dsm"
-	case strings.Contains(low, "arch"):
-		return "arch"
-	case strings.Contains(low, "fedora"):
-		return "fedora"
-	case strings.Contains(low, "opensuse"), strings.Contains(low, "suse"):
-		return "opensuse"
-	case strings.Contains(low, "mint"):
-		return "linuxmint"
-	case strings.Contains(low, "manjaro"):
-		return "manjaro"
-	case strings.Contains(low, "nixos"):
-		return "nixos"
-	case strings.Contains(low, "alpine"):
-		return "alpine"
-	case strings.Contains(low, "gentoo"):
-		return "gentoo"
-	case strings.Contains(low, "pop!_os"), strings.Contains(low, "pop os"):
-		return "pop"
-	case strings.Contains(low, "elementary"):
-		return "elementary"
-	case strings.Contains(low, "kali"):
-		return "kali"
-	case strings.Contains(low, "cachyos"):
-		return "cachyos"
-	case strings.Contains(low, "omarchy"):
-		return "omarchy"
-	case strings.Contains(low, "macos"), strings.Contains(low, "darwin"):
-		return "macos"
-	case strings.Contains(low, "windows"):
-		return "windows"
-	default:
-		return "linux"
+	for _, m := range osIDMatchers {
+		if strings.Contains(low, m.substr) {
+			return m.id
+		}
 	}
+	return "linux"
 }
