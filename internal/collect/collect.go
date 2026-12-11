@@ -141,22 +141,16 @@ func normalizeArch(arch string) string {
 	}
 }
 
-func isPlaceholderModel(s string) bool {
+// clearPlaceholder returns "" for firmware placeholder strings and s otherwise.
+func clearPlaceholder(s string) string {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "", "default string", "to be filled by o.e.m.", "not specified",
 		"system product name", "system manufacturer", "none", "unknown",
 		"standard pc (i440fx + piix, 1996)", "standard pc (q35 + ich9, 2009)":
-		return true
-	default:
-		return false
-	}
-}
-
-func clearPlaceholder(s string) string {
-	if isPlaceholderModel(s) {
 		return ""
+	default:
+		return s
 	}
-	return s
 }
 
 func assembleModel(vendor, prod, board string) (model, cleanVendor, cleanBoard string) {
